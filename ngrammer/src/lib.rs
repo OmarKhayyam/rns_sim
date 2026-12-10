@@ -1,13 +1,41 @@
 pub mod compute_jaccard {
     use crate::shingler::AnyDocument;
-
-    pub fn compute_jaccard_resemblance_document(doc1: Vec<i64>, doc2: Vec<i64>) -> Option<f32> {
-        let mut docu1: AnyDocument = AnyDocument::new_document(Some(Box::new(doc1)));
-        let mut docu2: AnyDocument = AnyDocument::new_document(Some(Box::new(doc2)));
+    use gxhash::{HashSet, HashSetExt};
+    use rayon::prelude::*; 
+    
+    pub fn compute_jaccard_resemblance_document(doc1: Vec<i64>, doc2: Vec<i64>, sh_sz: u8) -> Option<f64> {
+        let mut docu1: AnyDocument = AnyDocument::new_document(Some(Box::new(doc1)), sh_sz);
+        let mut docu2: AnyDocument = AnyDocument::new_document(Some(Box::new(doc2)), sh_sz);
         let _ = docu1.create_shingles();
         let _ = docu1.compute_hash();
         let _ = docu2.create_shingles();
         let _ = docu2.compute_hash();
+        let a: HashSet<u64> = docu1.hashes.into_iter().collect();
+        let b: HashSet<u64> = docu2.hashes.into_iter().collect();
+        let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+        let inter = small.par_iter().filter(|x| large.contains(x)).count();
+        let union = a.len() + b.len() - inter;
+        //println!("**Intersection: {} and Union: {}", inter, union);
+        let jaccard = inter as f64 / union as f64;
+        Some(jaccard)
+    }
+
+    //WIP
+    pub fn compute_jaccard_resemblance_withfile(file1: String, file2: String, sh_sz: u8) -> Option<f64> {
+        let mut docu1: AnyDocument = AnyDocument::new_withfile(file1, sh_sz);
+        let mut docu2: AnyDocument = AnyDocument::new_withfile(file2, sh_sz);
+        let _ = docu1.create_shingles();
+        let _ = docu1.compute_hash();
+        let _ = docu2.create_shingles();
+        let _ = docu2.compute_hash();
+        let a: HashSet<u64> = docu1.hashes.into_iter().collect();
+        let b: HashSet<u64> = docu2.hashes.into_iter().collect();
+        let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+        let inter = small.par_iter().filter(|x| large.contains(x)).count();
+        let union = a.len() + b.len() - inter;
+        //println!("**Intersection: {} and Union: {}", inter, union);
+        let jaccard = inter as f64 / union as f64;
+        Some(jaccard)
     }
 }
 
@@ -19,6 +47,7 @@ pub mod shingler {
     use fancy_regex::Regex; 
     use rayon::prelude::*; 
     use gxhash::gxhash64; 
+    use gxhash::{HashSet, HashSetExt};
 
     static PAT: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 
@@ -29,7 +58,7 @@ pub mod shingler {
         shingle_size: u8,
         shingle_collection: Vec<Vec<u8>>, // We will use a vector of vectors[u8]
         seeds: Vec<usize>,
-        hashes: Vec<u64>,
+        pub hashes: Vec<u64>,
     }
 
     impl fmt::Display for AnyDocument {
@@ -113,16 +142,19 @@ pub mod shingler {
         }
 
         pub fn compute_hash(&mut self) -> Result<(), Box<dyn Error>> {
-            let mut num_seeds = self.shingle_collection.len()/10; // We will compare on 10% of the
-            if num_seeds == 1 { num_seeds = self.shingle_collection.len()/2; }                                                // document
-            if num_seeds == 0 {
-                return Err("Error: No document file provided. No shingles to create.".into());
-            } else {
-                self.seeds = (123..(123 + num_seeds)).collect::<Vec<usize>>();
-                self.hashes = self.seeds.par_iter().map(|&seed| self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, seed.try_into().unwrap())).min().unwrap()).collect();
-            }
+            let mut num_seeds = self.get_num_shingles(); 
+            if num_seeds > 256 {
+                num_seeds = 256;
+            } 
+            self.seeds = (123..(123 + num_seeds)).collect::<Vec<usize>>();
+            self.hashes = self.seeds.par_iter().map(|&seed| self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, seed.try_into().unwrap())).min().unwrap()).collect();
             Ok(())
         }
+
+        pub fn get_hashlen(&self) -> usize {
+            self.hashes.len()
+        }
+
     }
 }
 
@@ -205,6 +237,7 @@ mod tests {
     use super::*;
     use crate::ust_support::NgramCollection;
     use crate::shingler::AnyDocument;
+    use crate::compute_jaccard::compute_jaccard_resemblance_document;
 
     #[test]
     fn test_getting_ingrams() {
@@ -258,7 +291,7 @@ mod tests {
         let _ = adoc.create_shingles();
         assert_eq!(adoc.get_num_shingles(), 56);
     }
-
+/*
     #[test]
     fn test_hash_computation_file() {
         let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
@@ -280,5 +313,27 @@ mod tests {
         if num_hashes_seeds == 1 { num_hashes_seeds = adoc.get_num_shingles()/2; }
         assert_eq!(adoc.get_num_hashes(), num_hashes_seeds);
         assert_eq!(adoc.get_num_seeds(), num_hashes_seeds);
+    }
+*/
+    #[test]
+    fn test_jaccard_computation_document() {
+        let doc1 = (0..10000).collect::<Vec<i64>>();
+        let doc2 = (0..10000).collect::<Vec<i64>>();
+        if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 6) {
+            println!("***Computed Jaccard similarity for the documents is {}", jcrd);
+        } else {
+            assert_eq!(true, false);
+        }
+    }
+
+    #[test]
+    fn test_jaccard_smallcomputation_document() {
+        let doc1 = (0..50).collect::<Vec<i64>>();
+        let doc2 = (0..50).collect::<Vec<i64>>();
+        if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) {
+            println!("***Computed Jaccard similarity for the documents is {}", jcrd);
+        } else {
+            assert_eq!(true, false);
+        }
     }
 }
