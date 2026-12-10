@@ -1,5 +1,129 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+pub mod compute_jaccard {
+    use crate::shingler::AnyDocument;
+
+    pub fn compute_jaccard_resemblance_document(doc1: Vec<i64>, doc2: Vec<i64>) -> Option<f32> {
+        let mut docu1: AnyDocument = AnyDocument::new_document(Some(Box::new(doc1)));
+        let mut docu2: AnyDocument = AnyDocument::new_document(Some(Box::new(doc2)));
+        let _ = docu1.create_shingles();
+        let _ = docu1.compute_hash();
+        let _ = docu2.create_shingles();
+        let _ = docu2.compute_hash();
+    }
+}
+
+pub mod shingler {
+    use std::fmt;
+    use std::fs::File;
+    use std::io::Read;
+    use std::error::Error;
+    use fancy_regex::Regex; 
+    use rayon::prelude::*; 
+    use gxhash::gxhash64; 
+
+    static PAT: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
+
+    #[derive(Debug)]
+    pub struct AnyDocument{
+        file_path: Option<String>, //Either file_path has a legit value or input_collection
+        input_collection: Option<Box<Vec<i64>>>, // Both can't have a usable value.
+        shingle_size: u8,
+        shingle_collection: Vec<Vec<u8>>, // We will use a vector of vectors[u8]
+        seeds: Vec<usize>,
+        hashes: Vec<u64>,
+    }
+
+    impl fmt::Display for AnyDocument {
+        fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            let (fl_str, in_coll, sh_sz, shc, sds, hshs) = (&self.file_path, &self.input_collection, self.shingle_size, &self.shingle_collection, &self.seeds, &self.hashes);
+            if let Some(fp) = &self.file_path {
+                write!(f, "Input File Path: {}\n", fl_str.as_ref().unwrap())?;
+            } else {
+                let Some(collection) = in_coll else { todo!() };
+                write!(f, "Input Document: {}, {} , {}, {}\n", collection[0], collection[1], collection[2], collection[3])?;
+            }
+            write!(f, "Shingle Size: {}\n", sh_sz)?;
+            if !shc.is_empty() {
+                write!(f, "Shingle Collection (preview): {:?}...\n", shc[0])?;
+            }
+            write!(f, "Number of shingles: {}\n", shc.len())?;
+            if !sds.is_empty() {
+                write!(f, "Seeds Used (preview): {:?}...\n", sds[0])?;
+            }
+            write!(f, "Number of seeds: {}\n", sds.len())?;
+            if !hshs.is_empty() {
+                write!(f, "Computed Hashes (preview): {:?}...\n", hshs[0])?;
+            }
+            write!(f, "Number of Hashes: {}\n", hshs.len())
+        }
+    }
+
+    impl AnyDocument {
+        pub fn new_withfile(fpath: String, nsize: u8) -> Self {
+            Self { file_path: Some(fpath), input_collection: None, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![] }
+        }
+
+        pub fn new_document(doc: Option<Box<Vec<i64>>>, nsize: u8) -> Self {
+            Self { file_path: None, input_collection: doc, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![] }
+        }
+
+        pub fn get_num_shingles(&self) -> usize {
+            self.shingle_collection.len()
+        }
+
+        pub fn get_num_hashes(&self) -> usize {
+            self.hashes.len()
+        }
+
+        pub fn get_num_seeds(&self) -> usize {
+            self.seeds.len()
+        }
+
+        pub fn create_shingles(&mut self) -> Result<(), Box<dyn Error>> {
+            let re: Regex = Regex::new(PAT).unwrap();
+            let mut chunks: Vec<&str> = vec![];
+            let mut file_contents = String::new();
+            if let Some(fl) = &self.file_path {
+                let mut file = File::open(&fl).expect("Error: Could not open given file.");
+                file.read_to_string(&mut file_contents).expect("Error: Could not read file contents.");
+                let re: Regex = Regex::new(PAT).unwrap();
+                chunks = re.find_iter(&file_contents).map(|m| m.map(|m| m.as_str())).collect::<Vec<_>>().into_iter().map(|element| element.unwrap()).collect();
+                let mut shingle_string: Vec<u8> = vec![];
+                let mut large_counter = 0;
+                let size = chunks.len() - self.shingle_size as usize + 1;
+                while large_counter < size {
+                    shingle_string.extend_from_slice(chunks.get(large_counter..(large_counter+self.shingle_size as usize)).unwrap().join(" ").as_bytes());
+
+                    self.shingle_collection.push(shingle_string);
+                    shingle_string = vec![];
+                    large_counter += 1;
+                }
+            } else { // When not strings but list like a python list
+                let chunks = self.input_collection.as_ref().unwrap();
+                let mut large_counter = 0;
+                let mut shingle_string: Vec<u8> = vec![];
+                let size = chunks.len() - self.shingle_size as usize + 1;
+                while large_counter < size {
+                    shingle_string.extend(chunks.get(large_counter..(large_counter+self.shingle_size as usize)).unwrap().iter().flat_map(|i| i.to_le_bytes()));
+                    self.shingle_collection.push(shingle_string);
+                    shingle_string = vec![];
+                    large_counter += 1;
+                }
+            }
+            Ok(())
+        }
+
+        pub fn compute_hash(&mut self) -> Result<(), Box<dyn Error>> {
+            let mut num_seeds = self.shingle_collection.len()/10; // We will compare on 10% of the
+            if num_seeds == 1 { num_seeds = self.shingle_collection.len()/2; }                                                // document
+            if num_seeds == 0 {
+                return Err("Error: No document file provided. No shingles to create.".into());
+            } else {
+                self.seeds = (123..(123 + num_seeds)).collect::<Vec<usize>>();
+                self.hashes = self.seeds.par_iter().map(|&seed| self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, seed.try_into().unwrap())).min().unwrap()).collect();
+            }
+            Ok(())
+        }
+    }
 }
 
 // Support for unstructured data (ust), specifically,
@@ -59,9 +183,6 @@ pub mod ust_support {
                         }
                     }
                 }
-//                if last_fewchars.len() != 0 {
-//                    let _ = self.push_ngram(&last_fewchars);
-//                }
             } 
             Ok(())
         }
@@ -83,19 +204,13 @@ pub mod ust_support {
 mod tests {
     use super::*;
     use crate::ust_support::NgramCollection;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
+    use crate::shingler::AnyDocument;
 
     #[test]
     fn test_getting_ingrams() {
         let test_file = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt";
         let mut nc = NgramCollection::new();
         let _ = nc.get_ngrams_from_file(test_file, 3);
-        println!("{}", nc);
         assert_eq!("abc", nc.get_grams_byindex(0).unwrap());
         assert_eq!("bcd", nc.get_grams_byindex(1).unwrap());
         assert_eq!("cde", nc.get_grams_byindex(2).unwrap());
@@ -105,7 +220,6 @@ mod tests {
         assert_eq!("ghi", nc.get_grams_byindex(6).unwrap());
         let mut nc = NgramCollection::new();
         let _ = nc.get_ngrams_from_file(test_file, 1);
-        println!("{}", nc);
         assert_eq!("a", nc.get_grams_byindex(0).unwrap());
         assert_eq!("b", nc.get_grams_byindex(1).unwrap());
         assert_eq!("c", nc.get_grams_byindex(2).unwrap());
@@ -115,8 +229,56 @@ mod tests {
         assert_eq!("g", nc.get_grams_byindex(6).unwrap());
         let mut nc = NgramCollection::new();
         let _ = nc.get_ngrams_from_file(test_file, 5);
-        println!("{}", nc);
         assert_eq!("abcde", nc.get_grams_byindex(0).unwrap());
         assert_eq!("bcdef", nc.get_grams_byindex(1).unwrap());
+    }
+
+    #[test]
+    fn test_anydocument_creation_withfile() {
+        let adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt"), 5);
+    }
+
+    #[test]
+    fn test_anydocument_creation_document() {
+        let doc1 = Box::new((0..200).collect::<Vec<i64>>());
+        let adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
+    }
+
+    #[test]
+    fn test_shingle_creation_document() {
+        let doc1 = Box::new((0..20).collect::<Vec<i64>>());
+        let mut adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
+        let _ = adoc.create_shingles();
+        assert_eq!(adoc.get_num_shingles(), 16);
+    }
+
+    #[test]
+    fn test_shingle_creation_file() {
+        let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
+        let _ = adoc.create_shingles();
+        assert_eq!(adoc.get_num_shingles(), 56);
+    }
+
+    #[test]
+    fn test_hash_computation_file() {
+        let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
+        let _ = adoc.create_shingles();
+        let _ = adoc.compute_hash();
+        let mut num_hashes_seeds = adoc.get_num_shingles()/10;
+        if num_hashes_seeds == 1 { num_hashes_seeds = adoc.get_num_shingles()/2; }
+        assert_eq!(adoc.get_num_hashes(), num_hashes_seeds);
+        assert_eq!(adoc.get_num_seeds(), num_hashes_seeds);
+    }
+
+    #[test]
+    fn test_hash_computation_document() {
+        let doc1 = Box::new((0..20).collect::<Vec<i64>>());
+        let mut adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
+        let _ = adoc.create_shingles();
+        let _ = adoc.compute_hash();
+        let mut num_hashes_seeds = adoc.get_num_shingles()/10;
+        if num_hashes_seeds == 1 { num_hashes_seeds = adoc.get_num_shingles()/2; }
+        assert_eq!(adoc.get_num_hashes(), num_hashes_seeds);
+        assert_eq!(adoc.get_num_seeds(), num_hashes_seeds);
     }
 }
