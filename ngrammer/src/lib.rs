@@ -238,6 +238,7 @@ mod tests {
     use crate::ust_support::NgramCollection;
     use crate::shingler::AnyDocument;
     use crate::compute_jaccard::compute_jaccard_resemblance_document;
+    use crate::compute_jaccard::compute_jaccard_resemblance_withfile;
 
     #[test]
     fn test_getting_ingrams() {
@@ -327,11 +328,34 @@ mod tests {
     }
 
     #[test]
+    fn test_jaccard_computation_withfile() {
+        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt";
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        if let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 6) {
+            println!("***File Comparison: Computed Jaccard similarity for the documents is {}", jcrd);
+        } else {
+            assert_eq!(true, false);
+        }
+    }
+
+    #[test]
     fn test_jaccard_smallcomputation_document() {
         let doc1 = (0..50).collect::<Vec<i64>>();
         let doc2 = (0..50).collect::<Vec<i64>>();
         if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) {
-            println!("***Computed Jaccard similarity for the documents is {}", jcrd);
+            println!("***Small Computation: Computed Jaccard similarity for the documents is {}", jcrd);
+        } else {
+            assert_eq!(true, false);
+        }
+    }
+
+    #[test]
+    fn test_jaccard_microcomputation_document() {
+        let doc1: Vec<i64> = vec![2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];
+        let doc2: Vec<i64> = vec![2, 4, 6, 8, 10, 12, 14, 15, 17, 21, 23, 25, 16, 18, 20, 22, 24, 26, 28, 30];
+        if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) {
+            println!("***Micro Computation (vector of 15 elements): Computed Jaccard similarity for the documents is {}", jcrd);
         } else {
             assert_eq!(true, false);
         }
