@@ -330,7 +330,8 @@ mod tests {
     #[test]
     fn test_jaccard_computation_withfile() {
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt";
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt";
         let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
         if let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 6) {
             println!("***File Comparison: Computed Jaccard similarity for the documents is {}", jcrd);
