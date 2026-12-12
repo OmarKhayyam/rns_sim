@@ -2,7 +2,30 @@ pub mod compute_jaccard {
     use crate::shingler::AnyDocument;
     use gxhash::{HashSet, HashSetExt};
     use rayon::prelude::*; 
-    
+    // START
+    //WIP 
+    pub struct Document {
+        location: String,
+        anydoc: AnyDocument,
+    }
+
+    pub struct Slot {
+        documents: Vec<Document>,
+        lower_bound: usize,
+        upper_bound: usize,
+    }
+
+    pub struct Bucket {
+        slot_members: (u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64),
+        duplicate_docs: Vec<Document>,
+    }
+
+    pub struct Band {
+        slots: Vec<Slot>,
+        buckets: Vec<Bucket>,
+    }
+    // END
+
     pub fn compute_jaccard_resemblance_document(doc1: Vec<i64>, doc2: Vec<i64>, sh_sz: u8) -> Option<f64> {
         let mut docu1: AnyDocument = AnyDocument::new_document(Some(Box::new(doc1)), sh_sz);
         let mut docu2: AnyDocument = AnyDocument::new_document(Some(Box::new(doc2)), sh_sz);
