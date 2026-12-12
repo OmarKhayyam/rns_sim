@@ -7,33 +7,31 @@ pub mod compute_jaccard {
         let mut docu1: AnyDocument = AnyDocument::new_document(Some(Box::new(doc1)), sh_sz);
         let mut docu2: AnyDocument = AnyDocument::new_document(Some(Box::new(doc2)), sh_sz);
         let _ = docu1.create_shingles();
-        let _ = docu1.compute_hash();
+        let _ = docu1.compute_hash_64bit();
         let _ = docu2.create_shingles();
-        let _ = docu2.compute_hash();
+        let _ = docu2.compute_hash_64bit();
         let a: HashSet<u64> = docu1.hashes.into_iter().collect();
         let b: HashSet<u64> = docu2.hashes.into_iter().collect();
         let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
-        let inter = small.par_iter().filter(|x| large.contains(x)).count();
+        let inter = small.intersection(&large).count();
         let union = a.len() + b.len() - inter;
-        //println!("**Intersection: {} and Union: {}", inter, union);
         let jaccard = inter as f64 / union as f64;
         Some(jaccard)
     }
 
-    //WIP
     pub fn compute_jaccard_resemblance_withfile(file1: String, file2: String, sh_sz: u8) -> Option<f64> {
         let mut docu1: AnyDocument = AnyDocument::new_withfile(file1, sh_sz);
         let mut docu2: AnyDocument = AnyDocument::new_withfile(file2, sh_sz);
         let _ = docu1.create_shingles();
-        let _ = docu1.compute_hash();
+        let _ = docu1.compute_hash_64bit();
         let _ = docu2.create_shingles();
-        let _ = docu2.compute_hash();
+        let _ = docu2.compute_hash_64bit();
         let a: HashSet<u64> = docu1.hashes.into_iter().collect();
         let b: HashSet<u64> = docu2.hashes.into_iter().collect();
+        if a.is_empty() && b.is_empty() { return None; }
         let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
-        let inter = small.par_iter().filter(|x| large.contains(x)).count();
+        let inter = small.intersection(&large).count();
         let union = a.len() + b.len() - inter;
-        //println!("**Intersection: {} and Union: {}", inter, union);
         let jaccard = inter as f64 / union as f64;
         Some(jaccard)
     }
@@ -44,26 +42,30 @@ pub mod shingler {
     use std::fs::File;
     use std::io::Read;
     use std::error::Error;
-    use fancy_regex::Regex; 
+    //use fancy_regex::Regex; 
+    use regex::Regex;
+    use unicode_normalization::UnicodeNormalization;
     use rayon::prelude::*; 
     use gxhash::gxhash64; 
     use gxhash::{HashSet, HashSetExt};
 
-    static PAT: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
+    static PAT: &str = r"[\p{L}\p{M}\p{N}]+";
 
     #[derive(Debug)]
     pub struct AnyDocument{
         file_path: Option<String>, //Either file_path has a legit value or input_collection
         input_collection: Option<Box<Vec<i64>>>, // Both can't have a usable value.
         shingle_size: u8,
-        shingle_collection: Vec<Vec<u8>>, // We will use a vector of vectors[u8]
+        shingle_collection: Vec<Vec<u8>>, // We will use a vector of vectors[u8] which will convert
+                                          // automatically to &[u8] which gxhash::gxhash64 needs.
         seeds: Vec<usize>,
         pub hashes: Vec<u64>,
+        pub minhashes: Vec<u64>,
     }
 
     impl fmt::Display for AnyDocument {
         fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            let (fl_str, in_coll, sh_sz, shc, sds, hshs) = (&self.file_path, &self.input_collection, self.shingle_size, &self.shingle_collection, &self.seeds, &self.hashes);
+            let (fl_str, in_coll, sh_sz, shc, sds, hshs, mhshs) = (&self.file_path, &self.input_collection, self.shingle_size, &self.shingle_collection, &self.seeds, &self.hashes, &self.minhashes);
             if let Some(fp) = &self.file_path {
                 write!(f, "Input File Path: {}\n", fl_str.as_ref().unwrap())?;
             } else {
@@ -79,8 +81,12 @@ pub mod shingler {
                 write!(f, "Seeds Used (preview): {:?}...\n", sds[0])?;
             }
             write!(f, "Number of seeds: {}\n", sds.len())?;
+            if !mhshs.is_empty() {
+                write!(f, "Computed Hashes (preview): {:?}...\n", mhshs[0])?;
+            }
+            let _ = write!(f, "Number of Hashes: {}\n", mhshs.len());
             if !hshs.is_empty() {
-                write!(f, "Computed Hashes (preview): {:?}...\n", hshs[0])?;
+                let _ = write!(f, "Computed Hashes (preview): {:?}...\n", hshs[0])?;
             }
             write!(f, "Number of Hashes: {}\n", hshs.len())
         }
@@ -88,25 +94,22 @@ pub mod shingler {
 
     impl AnyDocument {
         pub fn new_withfile(fpath: String, nsize: u8) -> Self {
-            Self { file_path: Some(fpath), input_collection: None, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![] }
+            Self { file_path: Some(fpath), input_collection: None, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![], minhashes: vec![] }
         }
 
         pub fn new_document(doc: Option<Box<Vec<i64>>>, nsize: u8) -> Self {
-            Self { file_path: None, input_collection: doc, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![] }
+            Self { file_path: None, input_collection: doc, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![], minhashes: vec![] }
         }
 
         pub fn get_num_shingles(&self) -> usize {
             self.shingle_collection.len()
         }
 
-        pub fn get_num_hashes(&self) -> usize {
-            self.hashes.len()
-        }
-
         pub fn get_num_seeds(&self) -> usize {
             self.seeds.len()
         }
 
+        //WIP
         pub fn create_shingles(&mut self) -> Result<(), Box<dyn Error>> {
             let re: Regex = Regex::new(PAT).unwrap();
             let mut chunks: Vec<&str> = vec![];
@@ -115,7 +118,9 @@ pub mod shingler {
                 let mut file = File::open(&fl).expect("Error: Could not open given file.");
                 file.read_to_string(&mut file_contents).expect("Error: Could not read file contents.");
                 let re: Regex = Regex::new(PAT).unwrap();
-                chunks = re.find_iter(&file_contents).map(|m| m.map(|m| m.as_str())).collect::<Vec<_>>().into_iter().map(|element| element.unwrap()).collect();
+                let mut s: String = file_contents.nfkc().collect();
+                s = s.to_lowercase();
+                chunks = re.find_iter(&s).map(|m| m.as_str()).collect(); 
                 let mut shingle_string: Vec<u8> = vec![];
                 let mut large_counter = 0;
                 let size = chunks.len() - self.shingle_size as usize + 1;
@@ -141,18 +146,25 @@ pub mod shingler {
             Ok(())
         }
 
-        pub fn compute_hash(&mut self) -> Result<(), Box<dyn Error>> {
-            let mut num_seeds = self.get_num_shingles(); 
-            if num_seeds > 256 {
-                num_seeds = 256;
-            } 
-            self.seeds = (123..(123 + num_seeds)).collect::<Vec<usize>>();
-            self.hashes = self.seeds.par_iter().map(|&seed| self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, seed.try_into().unwrap())).min().unwrap()).collect();
+        // This computes the full Jaccard similarity for a document
+        // No sampling
+        pub fn compute_hash_64bit(&mut self) -> Result<(), Box<dyn Error>> {
+            const SEED: i64 = 123;
+            self.hashes = self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, SEED)).collect();
             Ok(())
         }
 
-        pub fn get_hashlen(&self) -> usize {
-            self.hashes.len()
+        pub fn compute_minhash_64bit(&mut self) -> Result<(), Box<dyn Error>> {
+            let seeds: Vec<i64>= (123..(123 + 256)).collect();
+            if !self.shingle_collection.is_empty() {
+                // In the case of the document being too small i.e. generating only about 2-5
+                // shingles, the user should ensure that the shingle size (or window as they call it) 
+                // is very small, say 1. We are not handling this here rn.
+                self.minhashes = seeds.par_iter().map(|&seed| { self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, seed)).min().unwrap_or(u64::MAX) } ).collect();
+                Ok(())
+            } else {
+                Err("Error: Empty document.".into())
+            }
         }
 
     }
@@ -290,75 +302,86 @@ mod tests {
     fn test_shingle_creation_file() {
         let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
         let _ = adoc.create_shingles();
-        assert_eq!(adoc.get_num_shingles(), 56);
+        assert_eq!(adoc.get_num_shingles(), 47);
     }
-/*
     #[test]
     fn test_hash_computation_file() {
         let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
         let _ = adoc.create_shingles();
-        let _ = adoc.compute_hash();
-        let mut num_hashes_seeds = adoc.get_num_shingles()/10;
-        if num_hashes_seeds == 1 { num_hashes_seeds = adoc.get_num_shingles()/2; }
-        assert_eq!(adoc.get_num_hashes(), num_hashes_seeds);
-        assert_eq!(adoc.get_num_seeds(), num_hashes_seeds);
+        let num_sz = adoc.get_num_shingles();
+        assert_eq!(num_sz, 47);
     }
 
     #[test]
-    fn test_hash_computation_document() {
+    fn test_hash_computation_withdocument() {
         let doc1 = Box::new((0..20).collect::<Vec<i64>>());
         let mut adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
         let _ = adoc.create_shingles();
-        let _ = adoc.compute_hash();
-        let mut num_hashes_seeds = adoc.get_num_shingles()/10;
-        if num_hashes_seeds == 1 { num_hashes_seeds = adoc.get_num_shingles()/2; }
-        assert_eq!(adoc.get_num_hashes(), num_hashes_seeds);
-        assert_eq!(adoc.get_num_seeds(), num_hashes_seeds);
-    }
-*/
-    #[test]
-    fn test_jaccard_computation_document() {
-        let doc1 = (0..10000).collect::<Vec<i64>>();
-        let doc2 = (0..10000).collect::<Vec<i64>>();
-        if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 6) {
-            println!("***Computed Jaccard similarity for the documents is {}", jcrd);
-        } else {
-            assert_eq!(true, false);
-        }
+        assert_eq!(adoc.get_num_shingles(), 16);
     }
 
     #[test]
-    fn test_jaccard_computation_withfile() {
+    fn test_jaccard_computation_document_50pc_unlike_documents() {
+        let doc1 = (0..1000).collect::<Vec<i64>>();
+        let doc2 = (0..500).collect::<Vec<i64>>();
+        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
+        //I don't expect this to be more than 50% similarity.
+        assert!(jcrd <= 0.5 && jcrd > 0.45);
+    }
+
+    #[test]
+    fn test_jaccard_computation_withfile_unlike_files() {
+        //These commented files can be considered large files that would result in quite a large
+        //numbers of shingles.
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt";
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        if let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 6) {
-            println!("***File Comparison: Computed Jaccard similarity for the documents is {}", jcrd);
-        } else {
-            assert_eq!(true, false);
-        }
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) else { todo!() };
+        assert!(jcrd <= 0.0);
     }
 
     #[test]
-    fn test_jaccard_smallcomputation_document() {
+    fn test_jaccard_computation_withfile_like_files() {
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_2.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) else { todo!() };
+        assert_eq!(jcrd, 1.0);
+    }
+
+    #[test]
+    fn test_jaccard_computation_withfile_sunlike_ss_3_files() {
+        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
+        //characters.
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) else { todo!() };
+        assert!(jcrd > 0.70 && jcrd < 0.79);
+    }
+
+    #[test]
+    fn test_jaccard_computation_withfile_sunlike_ss_2_files() {
+        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
+        //characters.
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+        assert!(jcrd > 0.70 && jcrd < 0.80);
+    }
+
+    #[test]
+    fn test_jaccard_smallcomputation_like_document() {
         let doc1 = (0..50).collect::<Vec<i64>>();
         let doc2 = (0..50).collect::<Vec<i64>>();
-        if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) {
-            println!("***Small Computation: Computed Jaccard similarity for the documents is {}", jcrd);
-        } else {
-            assert_eq!(true, false);
-        }
+        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
+        assert_eq!(jcrd, 1.0);
     }
 
     #[test]
     fn test_jaccard_microcomputation_document() {
         let doc1: Vec<i64> = vec![2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];
-        let doc2: Vec<i64> = vec![2, 4, 6, 8, 10, 12, 14, 15, 17, 21, 23, 25, 16, 18, 20, 22, 24, 26, 28, 30];
-        if let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) {
-            println!("***Micro Computation (vector of 15 elements): Computed Jaccard similarity for the documents is {}", jcrd);
-        } else {
-            assert_eq!(true, false);
-        }
+        let doc2: Vec<i64> = vec![2, 4, 6, 8, 10, 11, 13, 15, 19, 21, 22, 24, 26, 28, 30];
+        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
+        assert!(jcrd <= 0.5 && jcrd > 0.4)
     }
 }
