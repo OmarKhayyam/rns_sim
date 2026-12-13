@@ -1,28 +1,65 @@
 pub mod compute_jaccard {
     use crate::shingler::AnyDocument;
-    use gxhash::{HashSet, HashSetExt};
+    use gxhash::{HashSet, HashMap, HashMapExt, HashSetExt};
     use rayon::prelude::*; 
     // START
-    //WIP 
-    pub struct Document {
-        location: String,
-        anydoc: AnyDocument,
-    }
-
+    //WIP - Comment START to END to use this code
     pub struct Slot {
-        documents: Vec<Document>,
-        lower_bound: usize,
-        upper_bound: usize,
+        similar_pairs: gxhash::HashMap<&[u64], Vec<&AnyDocument>>
     }
 
-    pub struct Bucket {
-        slot_members: (u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64),
-        duplicate_docs: Vec<Document>,
+    impl Slot {
+        pub fn new() -> Self {
+            Self { similar_pairs: HashMap::<&[u64], Vec<&AnyDocument>>::new() }
+        }
+
+        pub fn insert(&mut self, key: &[u64], doc: &AnyDocument) {
+            //Returns last document in the vector if insert found a duplicate for the key
+            self.similar_pairs.entry(key).and_modify(|v| v.push(doc)).or_insert_with(|| vec![doc]);
+        }
     }
 
-    pub struct Band {
+    pub struct Bands {
         slots: Vec<Slot>,
-        buckets: Vec<Bucket>,
+    }
+
+    impl Bands {
+        pub fn new(num_bands: usize) -> Self {
+            Self{ slots: Vec::<Slot>::with_capacity(num_bands) }
+        }
+    }
+
+    #[derive(Debug)]
+    struct Opts { shingle_size: u8, threshold: f32 }
+
+    impl Default for Opts {
+        fn default() -> Self { Opts {shingle_size: 6} }
+    }
+
+    pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Bands {
+        // WIP
+        // We are assuming 256 slots, with 16 slots each here.
+        let bds: Band = Band::new(16usize);
+        for doc in doclist {
+            // process the document to get AnyDocument struct
+            let mut document: AnyDocument = AnyDocument::new_withfile(doc.as_string(), opts.shingle_size);
+            let _ = document.create_shingles();
+            let _ = document.compute_minhash_64bit();
+            // create bands
+            let mut bands: Bands = Bands::new(16);
+            // initialize every slot
+            while count < 16 {
+                bands.slots.push(Slot::new());
+                count += 1;
+            }
+            // add documents to every slot
+            for (i,everyslot) in enumerate(bands.slots) {
+                everyslot.insert(&document[i*16..(i+1)*16], &document);
+            }
+            // for every slot, find buckets (HashMap elements) that 
+            // have more than document with the same key values.
+            // get permutations.
+        }
     }
     // END
 
@@ -327,12 +364,14 @@ mod tests {
         let _ = adoc.create_shingles();
         assert_eq!(adoc.get_num_shingles(), 47);
     }
+
     #[test]
     fn test_hash_computation_file() {
         let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
         let _ = adoc.create_shingles();
-        let num_sz = adoc.get_num_shingles();
-        assert_eq!(num_sz, 47);
+        let _ = adoc.compute_hash_64bit();
+        let num_hashes = adoc.hashes.len();
+        assert_eq!(num_hashes, 47);
     }
 
     #[test]
@@ -340,7 +379,26 @@ mod tests {
         let doc1 = Box::new((0..20).collect::<Vec<i64>>());
         let mut adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
         let _ = adoc.create_shingles();
-        assert_eq!(adoc.get_num_shingles(), 16);
+        let _ = adoc.compute_hash_64bit();
+        assert_eq!(adoc.hashes.len(), 16);
+    }
+
+    #[test]
+    fn test_minhash_computation_file() {
+        let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
+        let _ = adoc.create_shingles();
+        let _ = adoc.compute_minhash_64bit();
+        let num_hashes = adoc.minhashes.len();
+        assert_eq!(num_hashes, 256);
+    }
+
+    #[test]
+    fn test_minhash_computation_withdocument() {
+        let doc1 = Box::new((0..20).collect::<Vec<i64>>());
+        let mut adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
+        let _ = adoc.create_shingles();
+        let _ = adoc.compute_minhash_64bit();
+        assert_eq!(adoc.minhashes.len(), 256);
     }
 
     #[test]
