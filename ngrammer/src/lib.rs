@@ -1,6 +1,6 @@
 pub mod compute_jaccard {
     use crate::shingler::AnyDocument;
-    use gxhash::{HashSet, HashMap, HashMapExt, HashSetExt};
+    use gxhash::{HashMap, HashMapExt};
     use rayon::prelude::*; 
     // START
     //WIP - Comment START to END to use this code
@@ -13,7 +13,7 @@ pub mod compute_jaccard {
             Self { similar_pairs: HashMap::<&[u64], Vec<&AnyDocument>>::new() }
         }
 
-        pub fn insert(&mut self, key: &[u64], doc: &AnyDocument) {
+        pub fn insert(&mut self, key: [u64], doc: AnyDocument) {
             //Returns last document in the vector if insert found a duplicate for the key
             self.similar_pairs.entry(key).and_modify(|v| v.push(doc)).or_insert_with(|| vec![doc]);
         }
@@ -30,36 +30,61 @@ pub mod compute_jaccard {
     }
 
     #[derive(Debug)]
-    struct Opts { shingle_size: u8, threshold: f32 }
+    pub struct Opts { pub shingle_size: u8, pub threshold: f64 }
 
     impl Default for Opts {
-        fn default() -> Self { Opts {shingle_size: 6} }
+        fn default() -> Self { Opts {shingle_size: 6, threshold: 0.8} }
     }
 
-    pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Bands {
+    //WIP
+    fn get_permutations(docs: &Vec<&AnyDocument>) -> Vec<(&AnyDocument, &AnyDocument)> {
+        let numdocs = docs.len();
+        let mut op_vec: Vec<(&AnyDocument, AnyDocument)> = vec![];
+        for i in 0..numdocs {
+            for j in (i+1)..numdocs {
+                op_vec.push((docs[i],docs[j]));
+            }
+        }
+        op_vec
+    }
+
+    pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Option<Vec<(String, String), <f64>>> {
         // WIP
         // We are assuming 256 slots, with 16 slots each here.
-        let bds: Band = Band::new(16usize);
+        let mut bands: Band = Band::new(16usize);
+        // initialize every slot group
+        let mut count = 0;
+        while count < 16 {
+            bands.slots.push(Slot::new());
+            count += 1;
+        }
         for doc in doclist {
             // process the document to get AnyDocument struct
             let mut document: AnyDocument = AnyDocument::new_withfile(doc.as_string(), opts.shingle_size);
             let _ = document.create_shingles();
             let _ = document.compute_minhash_64bit();
-            // create bands
-            let mut bands: Bands = Bands::new(16);
-            // initialize every slot
-            while count < 16 {
-                bands.slots.push(Slot::new());
-                count += 1;
-            }
             // add documents to every slot
             for (i,everyslot) in enumerate(bands.slots) {
-                everyslot.insert(&document[i*16..(i+1)*16], &document);
+                everyslot.similar_pairs.insert(document.minhashes[i*16..(i+1)*16], document);
             }
-            // for every slot, find buckets (HashMap elements) that 
-            // have more than document with the same key values.
-            // get permutations.
         }
+        // for every slot, find buckets (HashMap elements) that 
+        // have more than document with the same key values.
+        // get permutations.
+        let mut pair_list: Vec<(&AnyDocument, &AnyDocument)>;
+        for everyslot in bands.slots {
+            pair_list: Vec<_> = everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(_k, v)| get_permutations(v)).flatten().collect(); // this should return an array of document pairs.
+        }
+        // for every AnyDocument in the list, now compare the entire minhashes
+        // based on the extent of similar hashes, compute the corresponding Jaccard similarity.
+        let mut similar_files: Vec<(String, String),<f64>> = vec![];
+        for everypair in pair_list {
+            let mut similarity = everypair.0.minhashes.iter().zip(everypair.1.minhashes).filter(|one, two| one == two).count() as f64/256 as f64;
+            if similarity >= opts.threshold {
+                    similar_files.push((everypair.0.get_filepath(),everypair.1.get_filepath()),similarity))
+            }//256 is size of minhashes
+        }
+        if similar_files.is_empty(){ None } else { Some(similar_files) }
     }
     // END
 
@@ -167,6 +192,10 @@ pub mod shingler {
 
         pub fn get_num_seeds(&self) -> usize {
             self.seeds.len()
+        }
+
+        pub fn get_filepath(&self) -> String {
+            self.file_path.unwrap_or_else(|| String::from("<No file path found>"))
         }
 
         //WIP
@@ -311,6 +340,8 @@ mod tests {
     use crate::shingler::AnyDocument;
     use crate::compute_jaccard::compute_jaccard_resemblance_document;
     use crate::compute_jaccard::compute_jaccard_resemblance_withfile;
+    use crate::compute_jaccard::identify_similar;
+    use crate::compute_jaccard::Opts;
 
     #[test]
     fn test_getting_ingrams() {
@@ -464,5 +495,30 @@ mod tests {
         let doc2: Vec<i64> = vec![2, 4, 6, 8, 10, 11, 13, 15, 19, 21, 22, 24, 26, 28, 30];
         let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
         assert!(jcrd <= 0.5 && jcrd > 0.4)
+    }
+
+    //WIP
+    #[test]
+    fn test_identify_similar_documents() {
+        let doclist: Vec<&str> = vec![
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/alex_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_2.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt"
+        ];
+        let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
+        if let Some(similar_objects) = identify_similar(&doclist, tions) {
+            println!("Similar files found: {:?}", similar_objects);
+        } else {
+            println!("No duplicate objects found.");
+        }
+
     }
 }
