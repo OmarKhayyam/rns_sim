@@ -1,29 +1,29 @@
 pub mod compute_jaccard {
     use crate::shingler::AnyDocument;
-    use gxhash::{HashMap, HashMapExt};
+    use gxhash::{HashSet, HashSetExt, HashMap, HashMapExt};
     use rayon::prelude::*; 
     // START
     //WIP - Comment START to END to use this code
-    pub struct Slot {
-        similar_pairs: gxhash::HashMap<&[u64], Vec<&AnyDocument>>
+    pub struct Slot<'a> {
+        similar_pairs: gxhash::HashMap<&'a [u64], Vec<&'a AnyDocument>>
     }
 
-    impl Slot {
+    impl<'a> Slot<'a> {
         pub fn new() -> Self {
-            Self { similar_pairs: HashMap::<&[u64], Vec<&AnyDocument>>::new() }
+            Self { similar_pairs: HashMap::<&'a [u64], Vec<&'a AnyDocument>>::new() }
         }
 
-        pub fn insert(&mut self, key: [u64], doc: AnyDocument) {
+        pub fn insert(&mut self, key: &'a [u64], doc: &'a AnyDocument) {
             //Returns last document in the vector if insert found a duplicate for the key
             self.similar_pairs.entry(key).and_modify(|v| v.push(doc)).or_insert_with(|| vec![doc]);
         }
     }
 
-    pub struct Bands {
-        slots: Vec<Slot>,
+    pub struct Bands<'a> {
+        slots: Vec<Slot<'a>>,
     }
 
-    impl Bands {
+    impl<'a> Bands<'a> {
         pub fn new(num_bands: usize) -> Self {
             Self{ slots: Vec::<Slot>::with_capacity(num_bands) }
         }
@@ -36,10 +36,9 @@ pub mod compute_jaccard {
         fn default() -> Self { Opts {shingle_size: 6, threshold: 0.8} }
     }
 
-    //WIP
-    fn get_permutations(docs: &Vec<&AnyDocument>) -> Vec<(&AnyDocument, &AnyDocument)> {
+    fn get_permutations<'a>(docs: &[&'a AnyDocument]) -> Vec<(&'a AnyDocument, &'a AnyDocument)> {
         let numdocs = docs.len();
-        let mut op_vec: Vec<(&AnyDocument, AnyDocument)> = vec![];
+        let mut op_vec: Vec<(&AnyDocument, &AnyDocument)> = vec![];
         for i in 0..numdocs {
             for j in (i+1)..numdocs {
                 op_vec.push((docs[i],docs[j]));
@@ -48,40 +47,46 @@ pub mod compute_jaccard {
         op_vec
     }
 
-    pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Option<Vec<(String, String), <f64>>> {
-        // WIP
+    pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Option<Vec<((String, String), f64)>> {
         // We are assuming 256 slots, with 16 slots each here.
-        let mut bands: Band = Band::new(16usize);
+        let mut bands: Bands = Bands::new(16usize);
         // initialize every slot group
         let mut count = 0;
         while count < 16 {
             bands.slots.push(Slot::new());
             count += 1;
         }
-        for doc in doclist {
+        let mut adoclist: Vec<AnyDocument> = doclist.into_iter().map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size)).collect();
+        for adoc in adoclist.iter_mut() {
             // process the document to get AnyDocument struct
-            let mut document: AnyDocument = AnyDocument::new_withfile(doc.as_string(), opts.shingle_size);
-            let _ = document.create_shingles();
-            let _ = document.compute_minhash_64bit();
+            let _ = adoc.create_shingles();
+            let _ = adoc.compute_minhash_64bit();
+        }
+        for adoc in adoclist.iter() {
             // add documents to every slot
-            for (i,everyslot) in enumerate(bands.slots) {
-                everyslot.similar_pairs.insert(document.minhashes[i*16..(i+1)*16], document);
+            for (i,everyslot) in bands.slots.iter_mut().enumerate() {
+                //everyslot.similar_pairs.insert(&adoc.minhashes[i*16..(i+1)*16], adoc);
+                everyslot.insert(&adoc.minhashes[i*16..(i+1)*16], adoc);
             }
         }
         // for every slot, find buckets (HashMap elements) that 
         // have more than document with the same key values.
         // get permutations.
-        let mut pair_list: Vec<(&AnyDocument, &AnyDocument)>;
+        let mut pair_list: Vec<(&AnyDocument, &AnyDocument)> = vec![];
         for everyslot in bands.slots {
-            pair_list: Vec<_> = everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(_k, v)| get_permutations(v)).flatten().collect(); // this should return an array of document pairs.
+            // WIP
+            //pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten().collect());
+            pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
         }
+        // WIP
         // for every AnyDocument in the list, now compare the entire minhashes
         // based on the extent of similar hashes, compute the corresponding Jaccard similarity.
-        let mut similar_files: Vec<(String, String),<f64>> = vec![];
+        // if a pair exists already, we don't need to compare it again (or add it to the vector).
+        let mut similar_files: Vec<((String, String),f64)> = vec![];
         for everypair in pair_list {
-            let mut similarity = everypair.0.minhashes.iter().zip(everypair.1.minhashes).filter(|one, two| one == two).count() as f64/256 as f64;
+            let similarity = everypair.0.minhashes.iter().zip(&everypair.1.minhashes).filter(|msh| *msh.0 == *msh.1).count() as f64/256 as f64;
             if similarity >= opts.threshold {
-                    similar_files.push((everypair.0.get_filepath(),everypair.1.get_filepath()),similarity))
+                    similar_files.push(((String::from(everypair.0.get_filepath()),String::from(everypair.1.get_filepath())),similarity));
             }//256 is size of minhashes
         }
         if similar_files.is_empty(){ None } else { Some(similar_files) }
@@ -194,8 +199,8 @@ pub mod shingler {
             self.seeds.len()
         }
 
-        pub fn get_filepath(&self) -> String {
-            self.file_path.unwrap_or_else(|| String::from("<No file path found>"))
+        pub fn get_filepath(&self) -> &str {
+            &self.file_path.as_ref().unwrap()
         }
 
         //WIP
