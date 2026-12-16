@@ -493,10 +493,10 @@ mod tests {
     fn test_jaccard_computation_withfile_anypair_ss_2_files() {
         //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
         //characters.
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
         let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
-        //println!("File 1: {}; File 2: {}; Jaccard Similarity: {}", doc1, doc2, jcrd);
+        //println!("File 1: {}; File 2: {}\nFull Jaccard Similarity Computation: {}", doc1, doc2, jcrd);
         assert_ne!(jcrd, 1.0);
     }
 
@@ -537,6 +537,11 @@ mod tests {
         //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
         let tions = Opts { threshold: 0.5, shingle_size: 4 }; //shingle_size(window) == 6, threshold == 0.8
         let Some(similar_objects) = identify_similar(&doclist, tions) else { todo!() };
+        //println!("Similar objects\n===============\n{:?}", similar_objects);
         assert_eq!(similar_objects.len(),4);    
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+        assert!((similar_objects[3].1 - jcrd).abs() < 0.1)
     }
 }
