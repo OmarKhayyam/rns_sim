@@ -58,40 +58,23 @@ pub mod compute_jaccard {
             bands.slots.push(Slot::new());
             count += 1;
         }
-        let mut adoclist: Vec<AnyDocument> = doclist.into_iter().map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size)).collect();
-        for adoc in adoclist.iter_mut() {
-            // process the document to get AnyDocument struct
-            let _ = adoc.create_shingles();
-            let _ = adoc.compute_minhash_64bit();
-        }
-        for adoc in adoclist.iter() {
-            // add documents to every slot
-            for (i,everyslot) in bands.slots.iter_mut().enumerate() {
-                everyslot.insert(&adoc.minhashes[i*16..(i+1)*16], adoc);
-            }
-        }
+        let mut adoclist: Vec<AnyDocument> = doclist.into_par_iter().map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size)).collect();
+        adoclist.par_iter_mut().for_each(|d| {
+            let _ = d.create_shingles(); 
+            let _ = d.compute_minhash_64bit(); 
+        });
+        adoclist.iter().for_each(|d| bands.slots.par_iter_mut().enumerate().for_each(|(i, s)| s.insert(&d.minhashes[i*16..(i + 1)*16], d)));
         // for every slot, find buckets (HashMap elements) that 
         // have more than document with the same key values.
         // get permutations.
         let mut pair_list: Vec<(&AnyDocument, &AnyDocument)> = vec![];
         for everyslot in bands.slots {
-            // WIP
-            //pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten().collect());
             pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
         }
         // Clean up duplicates
         pair_list.sort_unstable();
         pair_list.dedup();
-        // for every AnyDocument in the list, now compare the entire minhashes
-        // based on the extent of similar hashes, compute the corresponding Jaccard similarity.
-        // if a pair exists already, we don't need to compare it again (or add it to the vector).
-        let mut similar_files: Vec<((String, String),f64)> = vec![];
-        for everypair in pair_list {
-            let similarity = everypair.0.minhashes.iter().zip(&everypair.1.minhashes).filter(|msh| *msh.0 == *msh.1).count() as f64/256 as f64;
-            if similarity >= opts.threshold {
-                    similar_files.push(((String::from(everypair.0.get_filepath()),String::from(everypair.1.get_filepath())),similarity));
-            }//256 is size of minhashes
-        }
+        let similar_files: Vec<((String, String),f64)> = pair_list.par_iter().map(|pair| { let similarity = pair.0.minhashes.iter().zip(&pair.1.minhashes).filter(|msh| *msh.0 == *msh.1).count() as f64/pair.1.minhashes.len() as f64; (similarity >= opts.threshold).then(|| { ((pair.0.get_filepath().to_string(), pair.1.get_filepath().to_string()), similarity) } ) } ).map(|t| t.unwrap()).collect();
         if similar_files.is_empty(){ None } else { Some(similar_files) }
     }
     // END
@@ -103,8 +86,8 @@ pub mod compute_jaccard {
         let _ = docu1.compute_hash_64bit();
         let _ = docu2.create_shingles();
         let _ = docu2.compute_hash_64bit();
-        let a: HashSet<u64> = docu1.hashes.into_iter().collect();
-        let b: HashSet<u64> = docu2.hashes.into_iter().collect();
+        let a: HashSet<u64> = docu1.hashes.into_par_iter().collect();
+        let b: HashSet<u64> = docu2.hashes.into_par_iter().collect();
         let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
         let inter = small.intersection(&large).count();
         let union = a.len() + b.len() - inter;
@@ -119,8 +102,8 @@ pub mod compute_jaccard {
         let _ = docu1.compute_hash_64bit();
         let _ = docu2.create_shingles();
         let _ = docu2.compute_hash_64bit();
-        let a: HashSet<u64> = docu1.hashes.into_iter().collect();
-        let b: HashSet<u64> = docu2.hashes.into_iter().collect();
+        let a: HashSet<u64> = docu1.hashes.into_par_iter().collect();
+        let b: HashSet<u64> = docu2.hashes.into_par_iter().collect();
         if a.is_empty() && b.is_empty() { return None; }
         let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
         let inter = small.intersection(&large).count();
