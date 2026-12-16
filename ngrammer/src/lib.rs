@@ -4,6 +4,7 @@ pub mod compute_jaccard {
     use rayon::prelude::*; 
     // START
     //WIP - Comment START to END to use this code
+    #[derive(Debug)]
     pub struct Slot<'a> {
         similar_pairs: gxhash::HashMap<&'a [u64], Vec<&'a AnyDocument>>
     }
@@ -41,6 +42,7 @@ pub mod compute_jaccard {
         let mut op_vec: Vec<(&AnyDocument, &AnyDocument)> = vec![];
         for i in 0..numdocs {
             for j in (i+1)..numdocs {
+		//println!("PERMUTATIONS: Doc pair: {}\n{}",&docs[i],&docs[j]);
                 op_vec.push((docs[i],docs[j]));
             }
         }
@@ -65,7 +67,6 @@ pub mod compute_jaccard {
         for adoc in adoclist.iter() {
             // add documents to every slot
             for (i,everyslot) in bands.slots.iter_mut().enumerate() {
-                //everyslot.similar_pairs.insert(&adoc.minhashes[i*16..(i+1)*16], adoc);
                 everyslot.insert(&adoc.minhashes[i*16..(i+1)*16], adoc);
             }
         }
@@ -78,7 +79,9 @@ pub mod compute_jaccard {
             //pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten().collect());
             pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
         }
-        // WIP
+        // Clean up duplicates
+        pair_list.sort_unstable();
+        pair_list.dedup();
         // for every AnyDocument in the list, now compare the entire minhashes
         // based on the extent of similar hashes, compute the corresponding Jaccard similarity.
         // if a pair exists already, we don't need to compare it again (or add it to the vector).
@@ -141,7 +144,7 @@ pub mod shingler {
 
     static PAT: &str = r"[\p{L}\p{M}\p{N}]+";
 
-    #[derive(Debug)]
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
     pub struct AnyDocument{
         file_path: Option<String>, //Either file_path has a legit value or input_collection
         input_collection: Option<Box<Vec<i64>>>, // Both can't have a usable value.
@@ -172,9 +175,9 @@ pub mod shingler {
             }
             write!(f, "Number of seeds: {}\n", sds.len())?;
             if !mhshs.is_empty() {
-                write!(f, "Computed Hashes (preview): {:?}...\n", mhshs[0])?;
+                write!(f, "Computed Min Hashes (preview): {:?}...\n", mhshs[0])?;
             }
-            let _ = write!(f, "Number of Hashes: {}\n", mhshs.len());
+            let _ = write!(f, "Number of Min Hashes: {}\n", mhshs.len());
             if !hshs.is_empty() {
                 let _ = write!(f, "Computed Hashes (preview): {:?}...\n", hshs[0])?;
             }
@@ -487,6 +490,17 @@ mod tests {
     }
 
     #[test]
+    fn test_jaccard_computation_withfile_anypair_ss_2_files() {
+        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
+        //characters.
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+        //println!("File 1: {}; File 2: {}; Jaccard Similarity: {}", doc1, doc2, jcrd);
+        assert_ne!(jcrd, 1.0);
+    }
+
+    #[test]
     fn test_jaccard_smallcomputation_like_document() {
         let doc1 = (0..50).collect::<Vec<i64>>();
         let doc2 = (0..50).collect::<Vec<i64>>();
@@ -511,6 +525,7 @@ mod tests {
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_1.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_2.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_2.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt",
@@ -518,12 +533,10 @@ mod tests {
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt"
         ];
-        let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
-        if let Some(similar_objects) = identify_similar(&doclist, tions) {
-            println!("Similar files found: {:?}", similar_objects);
-        } else {
-            println!("No duplicate objects found.");
-        }
-
+        //let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
+        //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
+        let tions = Opts { threshold: 0.5, shingle_size: 4 }; //shingle_size(window) == 6, threshold == 0.8
+        let Some(similar_objects) = identify_similar(&doclist, tions) else { todo!() };
+        assert_eq!(similar_objects.len(),4);    
     }
 }
