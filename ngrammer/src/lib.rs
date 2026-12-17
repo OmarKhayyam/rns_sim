@@ -67,14 +67,11 @@ pub mod compute_jaccard {
         // for every slot, find buckets (HashMap elements) that 
         // have more than document with the same key values.
         // get permutations.
-        let mut pair_list: Vec<(&AnyDocument, &AnyDocument)> = vec![];
+        let mut pair_list: HashSet<(&AnyDocument, &AnyDocument)> = HashSet::new();
         for everyslot in bands.slots {
             pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
         }
-        // Clean up duplicates
-        pair_list.sort_unstable();
-        pair_list.dedup();
-        let similar_files: Vec<((String, String),f64)> = pair_list.par_iter().map(|pair| { let similarity = pair.0.minhashes.iter().zip(&pair.1.minhashes).filter(|msh| *msh.0 == *msh.1).count() as f64/pair.1.minhashes.len() as f64; (similarity >= opts.threshold).then(|| { ((pair.0.get_filepath().to_string(), pair.1.get_filepath().to_string()), similarity) } ) } ).map(|t| t.unwrap()).collect();
+        let similar_files: Vec<((String, String),f64)> = pair_list.iter().map(|pair| { let similarity = pair.0.minhashes.iter().zip(&pair.1.minhashes).filter(|msh| *msh.0 == *msh.1).count() as f64/pair.1.minhashes.len() as f64; (similarity >= opts.threshold).then(|| { ((pair.0.get_filepath().to_string(), pair.1.get_filepath().to_string()), similarity) } ) } ).map(|t| t.unwrap()).collect();
         if similar_files.is_empty(){ None } else { Some(similar_files) }
     }
     // END
@@ -127,7 +124,7 @@ pub mod shingler {
 
     static PAT: &str = r"[\p{L}\p{M}\p{N}]+";
 
-    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+    #[derive(Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
     pub struct AnyDocument{
         file_path: Option<String>, //Either file_path has a legit value or input_collection
         input_collection: Option<Box<Vec<i64>>>, // Both can't have a usable value.
