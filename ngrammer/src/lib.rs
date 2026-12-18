@@ -5,8 +5,7 @@ pub mod compute_jaccard {
     use gxhash::{HashSet, HashSetExt, HashMap, HashMapExt};
     use rayon::prelude::*; 
     use serde::Serialize;
-    // START
-    //WIP - Comment START to END to use this code
+
     #[derive(Debug)]
     pub struct Slot<'a> {
         similar_pairs: gxhash::HashMap<&'a [u64], Vec<&'a AnyDocument>>
@@ -266,7 +265,6 @@ pub mod shingler {
     use std::fs::File;
     use std::io::Read;
     use std::error::Error;
-    //use fancy_regex::Regex; 
     use regex::Regex;
     use unicode_normalization::UnicodeNormalization;
     use rayon::prelude::*; 
@@ -400,6 +398,7 @@ pub mod shingler {
 
 // Support for unstructured data (ust), specifically,
 // free form text.
+/*******START - Hiding this support for now.
 pub mod ust_support {
     use std::fmt;
     use std::fs::File;
@@ -471,11 +470,11 @@ pub mod ust_support {
     }
 
 }
-
+END *******/
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ust_support::NgramCollection;
+    //use crate::ust_support::NgramCollection; // Hiding Ngram support
     use crate::shingler::AnyDocument;
     use crate::compute_jaccard::{
         compute_jaccard_resemblance_document, 
@@ -486,6 +485,7 @@ mod tests {
     use serde::Deserialize;
     use serde_json::Value;
 
+/*****START - Hiding Ngram support.
     #[test]
     fn test_getting_ingrams() {
         let test_file = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt";
@@ -512,6 +512,7 @@ mod tests {
         assert_eq!("abcde", nc.get_grams_byindex(0).unwrap());
         assert_eq!("bcdef", nc.get_grams_byindex(1).unwrap());
     }
+END *********/
 
     #[test]
     fn test_anydocument_creation_withfile() {
