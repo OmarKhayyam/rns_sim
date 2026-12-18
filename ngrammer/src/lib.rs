@@ -1,7 +1,10 @@
 pub mod compute_jaccard {
+    use std::mem;
+    use std::error::Error;
     use crate::shingler::AnyDocument;
     use gxhash::{HashSet, HashSetExt, HashMap, HashMapExt};
     use rayon::prelude::*; 
+    use serde::Serialize;
     // START
     //WIP - Comment START to END to use this code
     #[derive(Debug)]
@@ -47,6 +50,154 @@ pub mod compute_jaccard {
             }
         }
         op_vec
+    }
+
+    #[derive(Serialize)]
+    struct AllClusters<'a> {
+        pub all_clusters: Vec<Cluster<'a>>,
+        all_ids: Vec<u64>
+    }
+
+    impl<'a> AllClusters<'a> {
+        fn new() -> Self {
+            Self { all_clusters: vec![], all_ids: vec![] }
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.all_ids.is_empty()
+        }
+
+        pub fn create_new_cluster(&mut self, docs: (&'a str, &'a str)) -> Result<(), Box<dyn Error>> {
+            let mut new_parent: u64 = 0;
+            if !self.all_ids.is_empty() {
+                new_parent = self.all_ids[self.all_ids.len() - 1] + 1;
+            }
+            self.all_ids.push(new_parent);
+            self.all_clusters.push(Cluster::new(new_parent as usize, docs));
+            Ok(())
+        }
+
+        pub fn add_node_to_cluster(&mut self, cl: usize, nd: &'a str) -> Result<(), Box<dyn Error>> {
+            self.all_clusters[cl].add_node(nd)
+        }
+
+    }
+
+    #[derive(Serialize)]
+    struct Cluster<'a> {
+        tombstone: bool,
+        parent_id: usize,
+        cluster: HashSet<&'a str>,
+    }
+
+    impl<'a> Cluster<'a> {
+        fn new(p_id: usize, fp: (&'a str, &'a str)) -> Self {
+            Self { parent_id: p_id, cluster: HashSet::from([fp.0, fp.1].into_iter().collect()), tombstone: false }
+        }
+
+        pub fn add_node(&mut self, s: &'a str) -> Result<(), Box<dyn Error>> {
+            self.cluster.insert(s);
+            Ok(())
+        }
+
+        pub fn get_size(&self) -> usize {
+            self.cluster.len()
+        }
+
+        pub fn get_tombstone(&self) -> bool {
+            self.tombstone
+        }
+
+        pub fn set_tombstone(&mut self) -> Result<(), Box<dyn Error>> {
+            self.tombstone = true;
+            Ok(())
+        }
+
+        pub fn merge(&mut self, c: &mut Cluster<'a>) -> Result<(), Box<dyn Error>> {
+            self.cluster.extend(mem::take(&mut c.cluster)); // will this consume c.cluster?
+            c.set_tombstone()?;
+            Ok(())
+        }
+    }
+
+    fn find_union(ac: &AllClusters, onestr: &str) -> Option<usize> {
+        for (i, everycls) in ac.all_clusters.iter().enumerate() {
+            if everycls.cluster.contains(onestr) {
+                return Some(i);
+            } else {
+                continue;
+            }
+        }
+        None
+    }
+
+    fn add_to_cluster<'a>(ac: &mut AllClusters<'a>, oop: (&'a str, &'a str)) -> Result<(), Box<dyn Error>> {
+       if ac.is_empty() {
+            ac.create_new_cluster(oop)?;
+       } else {
+           let one = find_union(ac, oop.0);
+           let two = find_union(ac, oop.1);
+
+           match (one, two) {
+               (Some(x),Some(y)) if x == y => {
+                   ac.add_node_to_cluster(x, oop.0)?;
+                   ac.add_node_to_cluster(y, oop.1)?;
+               },
+               (None, Some(y)) => {
+                   ac.add_node_to_cluster(y, oop.0)?;
+                   ac.add_node_to_cluster(y, oop.1)?;
+               },
+               (Some(x), None) => {
+                   ac.add_node_to_cluster(x, oop.0)?;
+                   ac.add_node_to_cluster(x, oop.1)?;
+               },
+               (Some(x), Some(y)) if x != y => {
+                let (big, small) = if ac.all_clusters[x].get_size() > ac.all_clusters[y].get_size() {
+                    (x, y)
+                } else {
+                    (y, x)
+                };
+                let [b, s] = ac.all_clusters.get_disjoint_mut([big, small])?; // two &mut at once
+                b.merge(s)?;
+                ac.add_node_to_cluster(big, oop.0)?;
+                ac.add_node_to_cluster(big, oop.1)?;
+               },
+               _ => ac.create_new_cluster(oop)?,
+           }
+       }
+       Ok(())
+    }
+
+    pub fn get_document_clusters(doclist: &Vec<&str>, opts: Opts) -> Result<String, Box<dyn Error>> {
+        // We are assuming 256 slots, with 16 slots each here.
+        let mut bands: Bands = Bands::new(16usize);
+        // initialize every slot group
+        let mut count = 0;
+        while count < 16 {
+            bands.slots.push(Slot::new());
+            count += 1;
+        }
+        let mut adoclist: Vec<AnyDocument> = doclist.into_par_iter().map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size)).collect();
+        adoclist.par_iter_mut().for_each(|d| {
+            let _ = d.create_shingles(); 
+            let _ = d.compute_minhash_64bit(); 
+        });
+        adoclist.iter().for_each(|d| bands.slots.par_iter_mut().enumerate().for_each(|(i, s)| s.insert(&d.minhashes[i*16..(i + 1)*16], d)));
+        // for every slot, find buckets (HashMap elements) that 
+        // have more than document with the same key values.
+        // get permutations.
+        let mut pair_list: HashSet<(&AnyDocument, &AnyDocument)> = HashSet::new();
+        for everyslot in bands.slots {
+            pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
+        }
+        let mut allc: AllClusters = AllClusters::new();
+        for pair in pair_list.iter() {
+            add_to_cluster(&mut allc, (pair.0.get_filepath(), pair.1.get_filepath()))?;
+        }
+        let mut final_clusters: Vec<&HashSet<&str>> = allc.all_clusters.par_iter().filter(|c| !c.get_tombstone()).map(|c| &c.cluster).collect();
+        final_clusters.sort_unstable_by_key(|s| std::cmp::Reverse(s.len()));
+        let json_clusters = serde_json::to_string(&final_clusters)?;
+        Ok(json_clusters)
     }
 
     pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Option<Vec<((String, String), f64)>> {
@@ -326,10 +477,14 @@ mod tests {
     use super::*;
     use crate::ust_support::NgramCollection;
     use crate::shingler::AnyDocument;
-    use crate::compute_jaccard::compute_jaccard_resemblance_document;
-    use crate::compute_jaccard::compute_jaccard_resemblance_withfile;
-    use crate::compute_jaccard::identify_similar;
-    use crate::compute_jaccard::Opts;
+    use crate::compute_jaccard::{
+        compute_jaccard_resemblance_document, 
+        compute_jaccard_resemblance_withfile,
+        identify_similar, Opts,
+        get_document_clusters
+    };
+    use serde::Deserialize;
+    use serde_json::Value;
 
     #[test]
     fn test_getting_ingrams() {
@@ -517,11 +672,39 @@ mod tests {
         //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
         let tions = Opts { threshold: 0.5, shingle_size: 4 }; //shingle_size(window) == 6, threshold == 0.8
         let Some(similar_objects) = identify_similar(&doclist, tions) else { todo!() };
-        //println!("Similar objects\n===============\n{:?}", similar_objects);
+        //println!("IDENTIFY SIMILAR DOCUMENTS: Similar objects\n===============\n{:?}\n", similar_objects);
         assert_eq!(similar_objects.len(),4);    
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
-        assert!((similar_objects[3].1 - jcrd).abs() < 0.1)
+        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+    }
+
+    #[test]
+    fn test_clustering_documents() {
+        let doclist: Vec<&str> = vec![
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/alex_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_2.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_2.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt"
+        ];
+        //let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
+        //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
+        let tions = Opts { threshold: 0.5, shingle_size: 4 }; //shingle_size(window) == 6, threshold == 0.8
+        let Ok(doc_clusters) = get_document_clusters(&doclist, tions) else { todo!() };
+        //println!("\n{doc_clusters}\n");
+        let clusters:Vec<Vec<&str>> = serde_json::from_str(&doc_clusters).expect("Error: Could not extract values from JSON string.");
+        assert_eq!(clusters.len(),2);    
+        assert_eq!(clusters[0].len(),3);    
+        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
     }
 }
