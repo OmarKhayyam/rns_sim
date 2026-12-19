@@ -12,6 +12,13 @@ serde_json = "1.0.157"
 unicode-normalization = "0.1.26"
 
 [lints.rust]
-dead_code = "allow"
-unused_imports = "allow"
-unused_variables = "allow"
+#dead_code = "allow"
+#unused_imports = "allow"
+#unused_variables = "allow"
+
+[profile.release]
+opt-level = 3           # full optimization
+lto = "fat"             # optimize across crates
+codegen-units = 1       # let the compiler optimize the crate as one unit: a bit faster code
+strip = true            # remove symbols: smaller output
+# debug = 1             # uncomment to keep line info, 

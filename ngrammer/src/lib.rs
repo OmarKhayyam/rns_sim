@@ -1,24 +1,29 @@
 pub mod compute_jaccard {
-    use std::mem;
-    use std::error::Error;
     use crate::shingler::AnyDocument;
     use gxhash::{HashSet, HashSetExt, HashMap, HashMapExt};
     use rayon::prelude::*; 
     use serde::Serialize;
+    use std::error::Error;
+    use std::mem;
 
     #[derive(Debug)]
     pub struct Slot<'a> {
-        similar_pairs: gxhash::HashMap<&'a [u64], Vec<&'a AnyDocument>>
+        similar_pairs: gxhash::HashMap<&'a [u64], Vec<&'a AnyDocument>>,
     }
 
     impl<'a> Slot<'a> {
         pub fn new() -> Self {
-            Self { similar_pairs: HashMap::<&'a [u64], Vec<&'a AnyDocument>>::new() }
+            Self { 
+                similar_pairs: HashMap::<&'a [u64], Vec<&'a AnyDocument>>::new(), 
+            }
         }
 
         pub fn insert(&mut self, key: &'a [u64], doc: &'a AnyDocument) {
             //Returns last document in the vector if insert found a duplicate for the key
-            self.similar_pairs.entry(key).and_modify(|v| v.push(doc)).or_insert_with(|| vec![doc]);
+            self.similar_pairs.
+                entry(key).
+                and_modify(|v| v.push(doc)).
+                or_insert_with(|| vec![doc]);
         }
     }
 
@@ -28,24 +33,34 @@ pub mod compute_jaccard {
 
     impl<'a> Bands<'a> {
         pub fn new(num_bands: usize) -> Self {
-            Self{ slots: Vec::<Slot>::with_capacity(num_bands) }
+            Self{ 
+                slots: Vec::<Slot>::with_capacity(num_bands), 
+            }
         }
     }
 
     #[derive(Debug)]
-    pub struct Opts { pub shingle_size: u8, pub threshold: f64 }
+    pub struct Opts { 
+        pub shingle_size: u8, 
+        pub threshold: f64, 
+    }
 
     impl Default for Opts {
-        fn default() -> Self { Opts {shingle_size: 6, threshold: 0.8} }
+        fn default() -> Self { 
+            Opts {
+                shingle_size: 6, 
+                threshold: 0.8
+            } 
+        }
     }
 
     fn get_permutations<'a>(docs: &[&'a AnyDocument]) -> Vec<(&'a AnyDocument, &'a AnyDocument)> {
         let numdocs = docs.len();
         let mut op_vec: Vec<(&AnyDocument, &AnyDocument)> = vec![];
         for i in 0..numdocs {
-            for j in (i+1)..numdocs {
+            for j in (i + 1)..numdocs {
 		//println!("PERMUTATIONS: Doc pair: {}\n{}",&docs[i],&docs[j]);
-                op_vec.push((docs[i],docs[j]));
+                op_vec.push((docs[i], docs[j]));
             }
         }
         op_vec
@@ -54,29 +69,40 @@ pub mod compute_jaccard {
     #[derive(Serialize)]
     struct AllClusters<'a> {
         pub all_clusters: Vec<Cluster<'a>>,
-        all_ids: Vec<u64>
+        all_ids: Vec<u64>,
     }
 
     impl<'a> AllClusters<'a> {
         fn new() -> Self {
-            Self { all_clusters: vec![], all_ids: vec![] }
+            Self { 
+                all_clusters: vec![], 
+                all_ids: vec![], 
+            }
         }
 
         pub fn is_empty(&self) -> bool {
             self.all_ids.is_empty()
         }
 
-        pub fn create_new_cluster(&mut self, docs: (&'a str, &'a str)) -> Result<(), Box<dyn Error>> {
+        pub fn create_new_cluster(
+            &mut self, 
+            docs: (&'a str, &'a str),
+        ) -> Result<(), Box<dyn Error>> {
             let mut new_parent: u64 = 0;
             if !self.all_ids.is_empty() {
                 new_parent = self.all_ids[self.all_ids.len() - 1] + 1;
             }
             self.all_ids.push(new_parent);
-            self.all_clusters.push(Cluster::new(new_parent as usize, docs));
+            self.all_clusters.
+                push(Cluster::new(new_parent as usize, docs));
             Ok(())
         }
 
-        pub fn add_node_to_cluster(&mut self, cl: usize, nd: &'a str) -> Result<(), Box<dyn Error>> {
+        pub fn add_node_to_cluster(
+            &mut self, 
+            cl: usize, 
+            nd: &'a str
+        ) -> Result<(), Box<dyn Error>> {
             self.all_clusters[cl].add_node(nd)
         }
 
@@ -91,7 +117,11 @@ pub mod compute_jaccard {
 
     impl<'a> Cluster<'a> {
         fn new(p_id: usize, fp: (&'a str, &'a str)) -> Self {
-            Self { parent_id: p_id, cluster: HashSet::from([fp.0, fp.1].into_iter().collect()), tombstone: false }
+            Self { 
+                parent_id: p_id, 
+                cluster: HashSet::from([fp.0, fp.1].into_iter().collect()), 
+                tombstone: false, 
+            }
         }
 
         pub fn add_node(&mut self, s: &'a str) -> Result<(), Box<dyn Error>> {
@@ -130,7 +160,10 @@ pub mod compute_jaccard {
         None
     }
 
-    fn add_to_cluster<'a>(ac: &mut AllClusters<'a>, oop: (&'a str, &'a str)) -> Result<(), Box<dyn Error>> {
+    fn add_to_cluster<'a>(
+        ac: &mut AllClusters<'a>, 
+        oop: (&'a str, &'a str)
+    ) -> Result<(), Box<dyn Error>> {
        if ac.is_empty() {
             ac.create_new_cluster(oop)?;
        } else {
@@ -138,7 +171,7 @@ pub mod compute_jaccard {
            let two = find_union(ac, oop.1);
 
            match (one, two) {
-               (Some(x),Some(y)) if x == y => {
+               (Some(x), Some(y)) if x == y => {
                    ac.add_node_to_cluster(x, oop.0)?;
                    ac.add_node_to_cluster(y, oop.1)?;
                },
@@ -151,15 +184,16 @@ pub mod compute_jaccard {
                    ac.add_node_to_cluster(x, oop.1)?;
                },
                (Some(x), Some(y)) if x != y => {
-                let (big, small) = if ac.all_clusters[x].get_size() > ac.all_clusters[y].get_size() {
-                    (x, y)
-                } else {
-                    (y, x)
-                };
-                let [b, s] = ac.all_clusters.get_disjoint_mut([big, small])?; // two &mut at once
-                b.merge(s)?;
-                ac.add_node_to_cluster(big, oop.0)?;
-                ac.add_node_to_cluster(big, oop.1)?;
+                   let (big, small) = 
+                       if ac.all_clusters[x].get_size() > ac.all_clusters[y].get_size() {
+                           (x, y)
+                       } else {
+                           (y, x)
+                       };
+                   let [b, s] = ac.all_clusters.get_disjoint_mut([big, small])?; // two &mut at once
+                   b.merge(s)?;
+                   ac.add_node_to_cluster(big, oop.0)?;
+                   ac.add_node_to_cluster(big, oop.1)?;
                },
                _ => ac.create_new_cluster(oop)?,
            }
@@ -167,7 +201,10 @@ pub mod compute_jaccard {
        Ok(())
     }
 
-    pub fn get_document_clusters(doclist: &Vec<&str>, opts: Opts) -> Result<String, Box<dyn Error>> {
+    pub fn get_document_clusters(
+        doclist: &Vec<&str>, 
+        opts: Opts,
+    ) -> Result<String, Box<dyn Error>> {
         // We are assuming 256 slots, with 16 slots each here.
         let mut bands: Bands = Bands::new(16usize);
         // initialize every slot group
@@ -176,30 +213,54 @@ pub mod compute_jaccard {
             bands.slots.push(Slot::new());
             count += 1;
         }
-        let mut adoclist: Vec<AnyDocument> = doclist.into_par_iter().map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size)).collect();
+        let mut adoclist: Vec<AnyDocument> = doclist
+            .into_par_iter()
+            .map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size))
+            .collect();
         adoclist.par_iter_mut().for_each(|d| {
             let _ = d.create_shingles(); 
             let _ = d.compute_minhash_64bit(); 
         });
-        adoclist.iter().for_each(|d| bands.slots.par_iter_mut().enumerate().for_each(|(i, s)| s.insert(&d.minhashes[i*16..(i + 1)*16], d)));
+        adoclist.iter().for_each(|d| {
+            bands
+                .slots
+                .par_iter_mut()
+                .enumerate()
+                .for_each(|(i, s)| s.insert(&d.minhashes[i*16..(i + 1)*16], d))
+        });
         // for every slot, find buckets (HashMap elements) that 
         // have more than document with the same key values.
         // get permutations.
         let mut pair_list: HashSet<(&AnyDocument, &AnyDocument)> = HashSet::new();
         for everyslot in bands.slots {
-            pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
+            pair_list.extend(
+                everyslot
+                .similar_pairs
+                .iter()
+                .filter(|(_key, value)| value.len() > 1)
+                .map(|(_k, v)| get_permutations(v))
+                .flatten(),
+            );
         }
         let mut allc: AllClusters = AllClusters::new();
         for pair in pair_list.iter() {
             add_to_cluster(&mut allc, (pair.0.get_filepath(), pair.1.get_filepath()))?;
         }
-        let mut final_clusters: Vec<&HashSet<&str>> = allc.all_clusters.par_iter().filter(|c| !c.get_tombstone()).map(|c| &c.cluster).collect();
+        let mut final_clusters: Vec<&HashSet<&str>> = allc
+            .all_clusters
+            .par_iter()
+            .filter(|c| !c.get_tombstone())
+            .map(|c| &c.cluster)
+            .collect();
         final_clusters.sort_unstable_by_key(|s| std::cmp::Reverse(s.len()));
         let json_clusters = serde_json::to_string(&final_clusters)?;
         Ok(json_clusters)
     }
 
-    pub fn identify_similar(doclist: &Vec<&str>, opts: Opts) -> Option<Vec<((String, String), f64)>> {
+    pub fn identify_similar(
+        doclist: &Vec<&str>, 
+        opts: Opts,
+    ) -> Option<Vec<((String, String), f64)>> {
         // We are assuming 256 slots, with 16 slots each here.
         let mut bands: Bands = Bands::new(16usize);
         // initialize every slot group
@@ -208,25 +269,71 @@ pub mod compute_jaccard {
             bands.slots.push(Slot::new());
             count += 1;
         }
-        let mut adoclist: Vec<AnyDocument> = doclist.into_par_iter().map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size)).collect();
+        let mut adoclist: Vec<AnyDocument> = doclist
+            .into_par_iter()
+            .map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size))
+            .collect();
         adoclist.par_iter_mut().for_each(|d| {
             let _ = d.create_shingles(); 
             let _ = d.compute_minhash_64bit(); 
         });
-        adoclist.iter().for_each(|d| bands.slots.par_iter_mut().enumerate().for_each(|(i, s)| s.insert(&d.minhashes[i*16..(i + 1)*16], d)));
+        adoclist.iter().for_each(|d| {
+            bands
+                .slots
+                .par_iter_mut()
+                .enumerate()
+                .for_each(|(i, s)| s.insert(&d.minhashes[i*16..(i + 1)*16], d))
+        });
         // for every slot, find buckets (HashMap elements) that 
         // have more than document with the same key values.
         // get permutations.
         let mut pair_list: HashSet<(&AnyDocument, &AnyDocument)> = HashSet::new();
         for everyslot in bands.slots {
-            pair_list.extend(everyslot.similar_pairs.iter().filter(|(_key, value)| value.len() > 1).map(|(k, v)| get_permutations(v)).flatten());
+            pair_list.extend(
+                everyslot
+                .similar_pairs
+                .iter()
+                .filter(|(_key, value)| value.len() > 1)
+                .map(|(_k, v)| get_permutations(v))
+                .flatten(),
+            );
         }
-        let similar_files: Vec<((String, String),f64)> = pair_list.iter().map(|pair| { let similarity = pair.0.minhashes.iter().zip(&pair.1.minhashes).filter(|msh| *msh.0 == *msh.1).count() as f64/pair.1.minhashes.len() as f64; (similarity >= opts.threshold).then(|| { ((pair.0.get_filepath().to_string(), pair.1.get_filepath().to_string()), similarity) } ) } ).map(|t| t.unwrap()).collect();
-        if similar_files.is_empty(){ None } else { Some(similar_files) }
+        let similar_files: Vec<((String, String),f64)> = pair_list
+            .iter()
+            .map(|pair| { 
+                let similarity = pair
+                    .0
+                    .minhashes
+                    .iter()
+                    .zip(&pair.1.minhashes)
+                    .filter(|msh| *msh.0 == *msh.1)
+                    .count() as f64
+                    / pair.1.minhashes.len() as f64; 
+                (similarity >= opts.threshold).then(|| { 
+                    (
+                        (
+                            pair.0.get_filepath().to_string(), 
+                            pair.1.get_filepath().to_string(), 
+                        ),
+                        similarity,
+                     ) 
+                }) 
+            })
+            .map(|t| t.unwrap())
+            .collect();
+        if similar_files.is_empty(){ 
+            None 
+        } else { 
+            Some(similar_files) 
+        }
     }
     // END
 
-    pub fn compute_jaccard_resemblance_document(doc1: Vec<i64>, doc2: Vec<i64>, sh_sz: u8) -> Option<f64> {
+    pub fn compute_jaccard_resemblance_document(
+        doc1: Vec<i64>, 
+        doc2: Vec<i64>, 
+        sh_sz: u8,
+    ) -> Option<f64> {
         let mut docu1: AnyDocument = AnyDocument::new_document(Some(Box::new(doc1)), sh_sz);
         let mut docu2: AnyDocument = AnyDocument::new_document(Some(Box::new(doc2)), sh_sz);
         let _ = docu1.create_shingles();
@@ -235,14 +342,22 @@ pub mod compute_jaccard {
         let _ = docu2.compute_hash_64bit();
         let a: HashSet<u64> = docu1.hashes.into_par_iter().collect();
         let b: HashSet<u64> = docu2.hashes.into_par_iter().collect();
-        let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+        let (small, large) = if a.len() <= b.len() { 
+            (&a, &b) 
+        } else { 
+            (&b, &a) 
+        };
         let inter = small.intersection(&large).count();
         let union = a.len() + b.len() - inter;
         let jaccard = inter as f64 / union as f64;
         Some(jaccard)
     }
 
-    pub fn compute_jaccard_resemblance_withfile(file1: String, file2: String, sh_sz: u8) -> Option<f64> {
+    pub fn compute_jaccard_resemblance_withfile(
+        file1: String, 
+        file2: String, 
+        sh_sz: u8,
+    ) -> Option<f64> {
         let mut docu1: AnyDocument = AnyDocument::new_withfile(file1, sh_sz);
         let mut docu2: AnyDocument = AnyDocument::new_withfile(file2, sh_sz);
         let _ = docu1.create_shingles();
@@ -251,8 +366,14 @@ pub mod compute_jaccard {
         let _ = docu2.compute_hash_64bit();
         let a: HashSet<u64> = docu1.hashes.into_par_iter().collect();
         let b: HashSet<u64> = docu2.hashes.into_par_iter().collect();
-        if a.is_empty() && b.is_empty() { return None; }
-        let (small, large) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+        if a.is_empty() && b.is_empty() { 
+            return None; 
+        }
+        let (small, large) = if a.len() <= b.len() { 
+            (&a, &b) 
+        } else { 
+            (&b, &a) 
+        };
         let inter = small.intersection(&large).count();
         let union = a.len() + b.len() - inter;
         let jaccard = inter as f64 / union as f64;
@@ -261,25 +382,23 @@ pub mod compute_jaccard {
 }
 
 pub mod shingler {
+    use rayon::prelude::*; 
+    use regex::Regex;
+    use std::error::Error;
     use std::fmt;
     use std::fs::File;
     use std::io::Read;
-    use std::error::Error;
-    use regex::Regex;
     use unicode_normalization::UnicodeNormalization;
-    use rayon::prelude::*; 
-    use gxhash::gxhash64; 
-    use gxhash::{HashSet, HashSetExt};
 
     static PAT: &str = r"[\p{L}\p{M}\p{N}]+";
 
     #[derive(Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
-    pub struct AnyDocument{
+    pub struct AnyDocument {
         file_path: Option<String>, //Either file_path has a legit value or input_collection
         input_collection: Option<Box<Vec<i64>>>, // Both can't have a usable value.
         shingle_size: u8,
         shingle_collection: Vec<Vec<u8>>, // We will use a vector of vectors[u8] which will convert
-                                          // automatically to &[u8] which gxhash::gxhash64 needs.
+        // automatically to &[u8] which gxhash::gxhash64 needs.
         seeds: Vec<usize>,
         pub hashes: Vec<u64>,
         pub minhashes: Vec<u64>,
@@ -287,12 +406,27 @@ pub mod shingler {
 
     impl fmt::Display for AnyDocument {
         fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            let (fl_str, in_coll, sh_sz, shc, sds, hshs, mhshs) = (&self.file_path, &self.input_collection, self.shingle_size, &self.shingle_collection, &self.seeds, &self.hashes, &self.minhashes);
-            if let Some(fp) = &self.file_path {
-                write!(f, "Input File Path: {}\n", fl_str.as_ref().unwrap())?;
+            let (fl_str, in_coll, sh_sz, shc, sds, hshs, mhshs) = (
+                &self.file_path, 
+                &self.input_collection, 
+                self.shingle_size, 
+                &self.shingle_collection, 
+                &self.seeds, 
+                &self.hashes, 
+                &self.minhashes,
+            );
+            if let Some(_fp) = &self.file_path {
+                write!(
+                    f, 
+                    "Input File Path: {}\n", 
+                    fl_str.as_ref().unwrap()
+                )?;
             } else {
                 let Some(collection) = in_coll else { todo!() };
-                write!(f, "Input Document: {}, {} , {}, {}\n", collection[0], collection[1], collection[2], collection[3])?;
+                write!(f, 
+                    "Input Document: {}, {} , {}, {}\n", 
+                    collection[0], collection[1], collection[2], collection[3]
+                )?;
             }
             write!(f, "Shingle Size: {}\n", sh_sz)?;
             if !shc.is_empty() {
@@ -316,11 +450,27 @@ pub mod shingler {
 
     impl AnyDocument {
         pub fn new_withfile(fpath: String, nsize: u8) -> Self {
-            Self { file_path: Some(fpath), input_collection: None, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![], minhashes: vec![] }
+            Self { 
+                file_path: Some(fpath), 
+                input_collection: None, 
+                shingle_size: nsize, 
+                shingle_collection: vec![], 
+                seeds: vec![], 
+                hashes: vec![], 
+                minhashes: vec![], 
+            }
         }
 
         pub fn new_document(doc: Option<Box<Vec<i64>>>, nsize: u8) -> Self {
-            Self { file_path: None, input_collection: doc, shingle_size: nsize, shingle_collection: vec![], seeds: vec![], hashes: vec![], minhashes: vec![] }
+            Self { 
+                file_path: None, 
+                input_collection: doc, 
+                shingle_size: nsize, 
+                shingle_collection: vec![], 
+                seeds: vec![], 
+                hashes: vec![], 
+                minhashes: vec![], 
+            }
         }
 
         pub fn get_num_shingles(&self) -> usize {
@@ -335,14 +485,13 @@ pub mod shingler {
             &self.file_path.as_ref().unwrap()
         }
 
-        //WIP
         pub fn create_shingles(&mut self) -> Result<(), Box<dyn Error>> {
-            let re: Regex = Regex::new(PAT).unwrap();
             let mut chunks: Vec<&str> = vec![];
             let mut file_contents = String::new();
             if let Some(fl) = &self.file_path {
                 let mut file = File::open(&fl).expect("Error: Could not open given file.");
-                file.read_to_string(&mut file_contents).expect("Error: Could not read file contents.");
+                file.read_to_string(&mut file_contents)
+                    .expect("Error: Could not read file contents.");
                 let re: Regex = Regex::new(PAT).unwrap();
                 let mut s: String = file_contents.nfkc().collect();
                 s = s.to_lowercase();
@@ -351,19 +500,31 @@ pub mod shingler {
                 let mut large_counter = 0;
                 let size = chunks.len() - self.shingle_size as usize + 1;
                 while large_counter < size {
-                    shingle_string.extend_from_slice(chunks.get(large_counter..(large_counter+self.shingle_size as usize)).unwrap().join(" ").as_bytes());
-
+                    shingle_string.extend_from_slice(
+                        chunks
+                            .get(large_counter..(large_counter+self.shingle_size as usize))
+                            .unwrap()
+                            .join(" ")
+                            .as_bytes()
+                    );
                     self.shingle_collection.push(shingle_string);
                     shingle_string = vec![];
                     large_counter += 1;
                 }
-            } else { // When not strings but list like a python list
+            } else { 
+                // When not strings but list like a python list
                 let chunks = self.input_collection.as_ref().unwrap();
                 let mut large_counter = 0;
                 let mut shingle_string: Vec<u8> = vec![];
                 let size = chunks.len() - self.shingle_size as usize + 1;
                 while large_counter < size {
-                    shingle_string.extend(chunks.get(large_counter..(large_counter+self.shingle_size as usize)).unwrap().iter().flat_map(|i| i.to_le_bytes()));
+                    shingle_string.extend(
+                        chunks
+                            .get(large_counter..(large_counter+self.shingle_size as usize))
+                            .unwrap()
+                            .iter()
+                            .flat_map(|i| i.to_le_bytes()),
+                    );
                     self.shingle_collection.push(shingle_string);
                     shingle_string = vec![];
                     large_counter += 1;
@@ -376,23 +537,35 @@ pub mod shingler {
         // No sampling
         pub fn compute_hash_64bit(&mut self) -> Result<(), Box<dyn Error>> {
             const SEED: i64 = 123;
-            self.hashes = self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, SEED)).collect();
+            self.hashes = self
+                .shingle_collection
+                .par_iter()
+                .map(|sh| gxhash::gxhash64(sh, SEED))
+                .collect();
             Ok(())
         }
 
         pub fn compute_minhash_64bit(&mut self) -> Result<(), Box<dyn Error>> {
-            let seeds: Vec<i64>= (123..(123 + 256)).collect();
+            let seeds: Vec<i64> = (123..(123 + 256)).collect();
             if !self.shingle_collection.is_empty() {
                 // In the case of the document being too small i.e. generating only about 2-5
                 // shingles, the user should ensure that the shingle size (or window as they call it) 
                 // is very small, say 1. We are not handling this here rn.
-                self.minhashes = seeds.par_iter().map(|&seed| { self.shingle_collection.par_iter().map(|sh| gxhash::gxhash64(sh, seed)).min().unwrap_or(u64::MAX) } ).collect();
+                self.minhashes = seeds
+                    .par_iter()
+                    .map(|&seed| { 
+                        self.shingle_collection
+                            .par_iter()
+                            .map(|sh| gxhash::gxhash64(sh, seed))
+                            .min()
+                            .unwrap_or(u64::MAX) 
+                    })
+                    .collect();
                 Ok(())
             } else {
                 Err("Error: Empty document.".into())
             }
         }
-
     }
 }
 
@@ -406,7 +579,7 @@ pub mod ust_support {
     use std::io::{self, BufRead};
     use std::path::Path;
     use std::path::PathBuf;
-    
+
     // Rethink use of Vec, HashSet is ideal in this case
     // as we eventually intend to compute unions and intersection
     // with these collections.
@@ -424,7 +597,7 @@ pub mod ust_support {
             write!(f, "]")
         }
     }
-    
+
     impl NgramCollection {
         pub fn new() -> Self {
             Self (Box::new(vec![]))
@@ -473,56 +646,55 @@ pub mod ust_support {
 END *******/
 #[cfg(test)]
 mod tests {
-    use super::*;
-    //use crate::ust_support::NgramCollection; // Hiding Ngram support
-    use crate::shingler::AnyDocument;
     use crate::compute_jaccard::{
-        compute_jaccard_resemblance_document, 
-        compute_jaccard_resemblance_withfile,
-        identify_similar, Opts,
-        get_document_clusters
+        Opts, compute_jaccard_resemblance_document, compute_jaccard_resemblance_withfile,
+        get_document_clusters, identify_similar,
     };
-    use serde::Deserialize;
-    use serde_json::Value;
+    use crate::shingler::AnyDocument;
 
-/*****START - Hiding Ngram support.
-    #[test]
-    fn test_getting_ingrams() {
-        let test_file = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt";
-        let mut nc = NgramCollection::new();
-        let _ = nc.get_ngrams_from_file(test_file, 3);
-        assert_eq!("abc", nc.get_grams_byindex(0).unwrap());
-        assert_eq!("bcd", nc.get_grams_byindex(1).unwrap());
-        assert_eq!("cde", nc.get_grams_byindex(2).unwrap());
-        assert_eq!("def", nc.get_grams_byindex(3).unwrap());
-        assert_eq!("efg", nc.get_grams_byindex(4).unwrap());
-        assert_eq!("fgh", nc.get_grams_byindex(5).unwrap());
-        assert_eq!("ghi", nc.get_grams_byindex(6).unwrap());
-        let mut nc = NgramCollection::new();
-        let _ = nc.get_ngrams_from_file(test_file, 1);
-        assert_eq!("a", nc.get_grams_byindex(0).unwrap());
-        assert_eq!("b", nc.get_grams_byindex(1).unwrap());
-        assert_eq!("c", nc.get_grams_byindex(2).unwrap());
-        assert_eq!("d", nc.get_grams_byindex(3).unwrap());
-        assert_eq!("e", nc.get_grams_byindex(4).unwrap());
-        assert_eq!("f", nc.get_grams_byindex(5).unwrap());
-        assert_eq!("g", nc.get_grams_byindex(6).unwrap());
-        let mut nc = NgramCollection::new();
-        let _ = nc.get_ngrams_from_file(test_file, 5);
-        assert_eq!("abcde", nc.get_grams_byindex(0).unwrap());
-        assert_eq!("bcdef", nc.get_grams_byindex(1).unwrap());
-    }
-END *********/
+    /*****START - Hiding Ngram support.
+        #[test]
+        fn test_getting_ingrams() {
+            let test_file = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt";
+            let mut nc = NgramCollection::new();
+            let _ = nc.get_ngrams_from_file(test_file, 3);
+            assert_eq!("abc", nc.get_grams_byindex(0).unwrap());
+            assert_eq!("bcd", nc.get_grams_byindex(1).unwrap());
+            assert_eq!("cde", nc.get_grams_byindex(2).unwrap());
+            assert_eq!("def", nc.get_grams_byindex(3).unwrap());
+            assert_eq!("efg", nc.get_grams_byindex(4).unwrap());
+            assert_eq!("fgh", nc.get_grams_byindex(5).unwrap());
+            assert_eq!("ghi", nc.get_grams_byindex(6).unwrap());
+            let mut nc = NgramCollection::new();
+            let _ = nc.get_ngrams_from_file(test_file, 1);
+            assert_eq!("a", nc.get_grams_byindex(0).unwrap());
+            assert_eq!("b", nc.get_grams_byindex(1).unwrap());
+            assert_eq!("c", nc.get_grams_byindex(2).unwrap());
+            assert_eq!("d", nc.get_grams_byindex(3).unwrap());
+            assert_eq!("e", nc.get_grams_byindex(4).unwrap());
+            assert_eq!("f", nc.get_grams_byindex(5).unwrap());
+            assert_eq!("g", nc.get_grams_byindex(6).unwrap());
+            let mut nc = NgramCollection::new();
+            let _ = nc.get_ngrams_from_file(test_file, 5);
+            assert_eq!("abcde", nc.get_grams_byindex(0).unwrap());
+            assert_eq!("bcdef", nc.get_grams_byindex(1).unwrap());
+        }
+    END *********/
 
     #[test]
     fn test_anydocument_creation_withfile() {
-        let adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt"), 5);
+        let _adoc: AnyDocument = AnyDocument::new_withfile(
+            String::from(
+                "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file.txt"
+                ), 
+            5,
+        );
     }
 
     #[test]
     fn test_anydocument_creation_document() {
         let doc1 = Box::new((0..200).collect::<Vec<i64>>());
-        let adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
+        let _adoc: AnyDocument = AnyDocument::new_document(Some(doc1), 5);
     }
 
     #[test]
@@ -535,14 +707,24 @@ END *********/
 
     #[test]
     fn test_shingle_creation_file() {
-        let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
+        let mut adoc: AnyDocument = AnyDocument::new_withfile(
+            String::from(
+                "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"
+                ), 
+            5,
+        );
         let _ = adoc.create_shingles();
         assert_eq!(adoc.get_num_shingles(), 47);
     }
 
     #[test]
     fn test_hash_computation_file() {
-        let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
+        let mut adoc: AnyDocument = AnyDocument::new_withfile(
+            String::from(
+                "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"
+                ), 
+            5,
+        );
         let _ = adoc.create_shingles();
         let _ = adoc.compute_hash_64bit();
         let num_hashes = adoc.hashes.len();
@@ -560,7 +742,12 @@ END *********/
 
     #[test]
     fn test_minhash_computation_file() {
-        let mut adoc: AnyDocument = AnyDocument::new_withfile(String::from("/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"), 5);
+        let mut adoc: AnyDocument = AnyDocument::new_withfile(
+            String::from(
+                "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ngram_input_file1.txt"
+                ), 
+            5,
+        );
         let _ = adoc.create_shingles();
         let _ = adoc.compute_minhash_64bit();
         let num_hashes = adoc.minhashes.len();
@@ -580,7 +767,9 @@ END *********/
     fn test_jaccard_computation_document_50pc_unlike_documents() {
         let doc1 = (0..1000).collect::<Vec<i64>>();
         let doc2 = (0..500).collect::<Vec<i64>>();
-        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
+        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { 
+            todo!() 
+        };
         //I don't expect this to be more than 50% similarity.
         assert!(jcrd <= 0.5 && jcrd > 0.45);
     }
@@ -593,7 +782,11 @@ END *********/
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
         let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt";
         let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt";
-        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) else { todo!() };
+        let Some(jcrd) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) 
+        else { 
+            todo!() 
+        };
         assert!(jcrd <= 0.0);
     }
 
@@ -601,7 +794,11 @@ END *********/
     fn test_jaccard_computation_withfile_like_files() {
         let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_1.txt";
         let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_2.txt";
-        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) else { todo!() };
+        let Some(jcrd) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) 
+        else { 
+            todo!() 
+        };
         assert_eq!(jcrd, 1.0);
     }
 
@@ -611,7 +808,11 @@ END *********/
         //characters.
         let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
         let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
-        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) else { todo!() };
+        let Some(jcrd) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 3) 
+        else { 
+            todo!() 
+        };
         assert!(jcrd > 0.70 && jcrd < 0.79);
     }
 
@@ -621,7 +822,11 @@ END *********/
         //characters.
         let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
         let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
-        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+        let Some(jcrd) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
+        else { 
+            todo!() 
+        };
         assert!(jcrd > 0.70 && jcrd < 0.80);
     }
 
@@ -630,8 +835,13 @@ END *********/
         //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
         //characters.
         let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+        let doc2 = 
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        let Some(jcrd) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
+        else { 
+            todo!() 
+        };
         //println!("File 1: {}; File 2: {}\nFull Jaccard Similarity Computation: {}", doc1, doc2, jcrd);
         assert_ne!(jcrd, 1.0);
     }
@@ -640,7 +850,10 @@ END *********/
     fn test_jaccard_smallcomputation_like_document() {
         let doc1 = (0..50).collect::<Vec<i64>>();
         let doc2 = (0..50).collect::<Vec<i64>>();
-        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
+        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) 
+        else { 
+            todo!() 
+        };
         assert_eq!(jcrd, 1.0);
     }
 
@@ -648,7 +861,11 @@ END *********/
     fn test_jaccard_microcomputation_document() {
         let doc1: Vec<i64> = vec![2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];
         let doc2: Vec<i64> = vec![2, 4, 6, 8, 10, 11, 13, 15, 19, 21, 22, 24, 26, 28, 30];
-        let Some(jcrd) = compute_jaccard_resemblance_document(doc1, doc2, 1) else { todo!() };
+        let Some(jcrd) = 
+            compute_jaccard_resemblance_document(doc1, doc2, 1) 
+        else { 
+            todo!() 
+        };
         assert!(jcrd <= 0.5 && jcrd > 0.4)
     }
 
@@ -667,14 +884,20 @@ END *********/
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt"
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt",
         ];
         //let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
         //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
-        let tions = Opts { threshold: 0.5, shingle_size: 4 }; //shingle_size(window) == 6, threshold == 0.8
-        let Some(similar_objects) = identify_similar(&doclist, tions) else { todo!() };
+        let tions = Opts { 
+            threshold: 0.5, 
+            shingle_size: 4, 
+        }; //shingle_size(window) == 6, threshold == 0.8
+        let Some(similar_objects) = identify_similar(&doclist, tions) 
+        else { 
+            todo!() 
+        };
         //println!("IDENTIFY SIMILAR DOCUMENTS: Similar objects\n===============\n{:?}\n", similar_objects);
-        assert_eq!(similar_objects.len(),4);    
+        assert_eq!(similar_objects.len(), 4);    
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
         //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
         //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
@@ -694,16 +917,22 @@ END *********/
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt"
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt",
         ];
         //let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
         //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
-        let tions = Opts { threshold: 0.5, shingle_size: 4 }; //shingle_size(window) == 6, threshold == 0.8
-        let Ok(doc_clusters) = get_document_clusters(&doclist, tions) else { todo!() };
+        let tions = Opts { 
+            threshold: 0.5, 
+            shingle_size: 4, 
+        }; //shingle_size(window) == 6, threshold == 0.8
+        let Ok(doc_clusters) = get_document_clusters(&doclist, tions) else { 
+            todo!() 
+        };
         //println!("\n{doc_clusters}\n");
-        let clusters:Vec<Vec<&str>> = serde_json::from_str(&doc_clusters).expect("Error: Could not extract values from JSON string.");
-        assert_eq!(clusters.len(),2);    
-        assert_eq!(clusters[0].len(),3);    
+        let clusters:Vec<Vec<&str>> = serde_json::from_str(&doc_clusters)
+            .expect("Error: Could not extract values from JSON string.");
+        assert_eq!(clusters.len(), 2);    
+        assert_eq!(clusters[0].len(), 3);    
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
         //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
         //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
