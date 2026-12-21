@@ -329,6 +329,77 @@ pub mod compute_jaccard {
     }
     // END
 
+    pub fn identify_similar_200seeds(
+        doclist: &Vec<&str>, 
+        opts: Opts,
+    ) -> Option<Vec<((String, String), f64)>> {
+        // We are assuming 200 slots, with 20 slots each here.
+        let mut bands: Bands = Bands::new(40usize);
+        // initialize every slot group
+        let mut count = 0;
+        while count < 40 {
+            bands.slots.push(Slot::new());
+            count += 1;
+        }
+        let mut adoclist: Vec<AnyDocument> = doclist
+            .into_par_iter()
+            .map(|d| AnyDocument::new_withfile(String::from(*d), opts.shingle_size))
+            .collect();
+        adoclist.par_iter_mut().for_each(|d| {
+            let _ = d.create_shingles(); 
+            let _ = d.compute_minhash_64bit_200seeds(); 
+        });
+        adoclist.iter().for_each(|d| {
+            bands
+                .slots
+                .par_iter_mut()
+                .enumerate()
+                .for_each(|(i, s)| s.insert(&d.minhashes[i*5..(i + 1)*5], d))
+        });
+        // for every slot, find buckets (HashMap elements) that 
+        // have more than document with the same key values.
+        // get permutations.
+        let mut pair_list: HashSet<(&AnyDocument, &AnyDocument)> = HashSet::new();
+        for everyslot in bands.slots {
+            pair_list.extend(
+                everyslot
+                .similar_pairs
+                .iter()
+                .filter(|(_key, value)| value.len() > 1)
+                .map(|(_k, v)| get_permutations(v))
+                .flatten(),
+            );
+        }
+        let similar_files: Vec<((String, String),f64)> = pair_list
+            .iter()
+            .map(|pair| { 
+                let similarity = pair
+                    .0
+                    .minhashes
+                    .iter()
+                    .zip(&pair.1.minhashes)
+                    .filter(|msh| *msh.0 == *msh.1)
+                    .count() as f64
+                    / pair.1.minhashes.len() as f64; 
+                (similarity >= opts.threshold).then(|| { 
+                    (
+                        (
+                            pair.0.get_filepath().to_string(), 
+                            pair.1.get_filepath().to_string(), 
+                        ),
+                        similarity,
+                     ) 
+                }) 
+            })
+            .map(|t| t.unwrap())
+            .collect();
+        if similar_files.is_empty(){ 
+            None 
+        } else { 
+            Some(similar_files) 
+        }
+    }
+
     pub fn compute_jaccard_resemblance_document(
         doc1: Vec<i64>, 
         doc2: Vec<i64>, 
@@ -552,7 +623,29 @@ pub mod shingler {
                 // shingles, the user should ensure that the shingle size (or window as they call it) 
                 // is very small, say 1. We are not handling this here rn.
                 self.minhashes = seeds
-                    .par_iter()
+                    .iter()
+                    .map(|&seed| { 
+                        self.shingle_collection
+                            .par_iter()
+                            .map(|sh| gxhash::gxhash64(sh, seed))
+                            .min()
+                            .unwrap_or(u64::MAX) 
+                    })
+                    .collect();
+                Ok(())
+            } else {
+                Err("Error: Empty document.".into())
+            }
+        }
+
+        pub fn compute_minhash_64bit_200seeds(&mut self) -> Result<(), Box<dyn Error>> {
+            let seeds: Vec<i64> = (123..(123 + 200)).collect();
+            if !self.shingle_collection.is_empty() {
+                // In the case of the document being too small i.e. generating only about 2-5
+                // shingles, the user should ensure that the shingle size (or window as they call it) 
+                // is very small, say 1. We are not handling this here rn.
+                self.minhashes = seeds
+                    .iter()
                     .map(|&seed| { 
                         self.shingle_collection
                             .par_iter()
@@ -648,7 +741,7 @@ END *******/
 mod tests {
     use crate::compute_jaccard::{
         Opts, compute_jaccard_resemblance_document, compute_jaccard_resemblance_withfile,
-        get_document_clusters, identify_similar,
+        get_document_clusters, identify_similar, identify_similar_200seeds,
     };
     use crate::shingler::AnyDocument;
 
@@ -869,7 +962,6 @@ mod tests {
         assert!(jcrd <= 0.5 && jcrd > 0.4)
     }
 
-    //WIP
     #[test]
     fn test_identify_similar_documents() {
         let doclist: Vec<&str> = vec![
@@ -928,7 +1020,7 @@ mod tests {
         let Ok(doc_clusters) = get_document_clusters(&doclist, tions) else { 
             todo!() 
         };
-        //println!("\n{doc_clusters}\n");
+        println!("\n***Test clusters: {doc_clusters}\n");
         let clusters:Vec<Vec<&str>> = serde_json::from_str(&doc_clusters)
             .expect("Error: Could not extract values from JSON string.");
         assert_eq!(clusters.len(), 2);    
@@ -936,5 +1028,82 @@ mod tests {
         //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
         //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
         //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+    }
+
+    #[test]
+    fn test_comparison_jaccard_computation_and_minhash() {
+        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
+        //characters.
+        let doclist: Vec<&str> = vec![
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
+        ];
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
+        let Some(jcrd1) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
+        else { 
+            todo!() 
+        };
+        //println!("***Full Jaccard results (jcrd1 - 256): {}", jcrd1);
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let Some(jcrd2) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
+        else { 
+            todo!() 
+        };
+        //println!("***Full Jaccard results (jcrd2 - 256): {}", jcrd2);
+        let tions = Opts { 
+            threshold: 0.5, 
+            shingle_size: 2, 
+        }; //shingle_size(window) == 6, threshold == 0.8
+        let Some(similar_objects) = identify_similar(&doclist, tions) 
+        else { 
+            todo!() 
+        };
+        //println!("\nSimilar Objects results(256 - seeds): {:?}", similar_objects);
+        //assert!(jcrd1 > 0.70 && jcrd2 < 0.80);
+    }
+
+    #[test]
+    fn test_comparison_jaccard_computation_and_minhash_200seeds() {
+        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
+        //characters.
+        let doclist: Vec<&str> = vec![
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
+        ];
+        /***
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
+        let Some(jcrd1) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
+        else { 
+            todo!() 
+        };
+        println!("***[kroll] Compare with 200 seeds - Full Jaccard results (jcrd1 - 256): {}", jcrd1);
+        ***/
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let Some(jcrd2) = 
+            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
+        else { 
+            todo!() 
+        };
+        println!("***[game_of_logic] compare with 200 seeds - Full Jaccard results (jcrd2 - 256): {}", jcrd2);
+        let tions = Opts { 
+            threshold: 0.1, //so I get to see all results
+            shingle_size: 2, // to match above window
+        }; 
+        let Some(similar_objects) = identify_similar_200seeds(&doclist, tions) 
+        //let Some(similar_objects) = identify_similar(&doclist, tions) 
+        else { 
+            todo!() 
+        };
+        println!("\nSimilar Objects results (200 - seeds): \n{:?}", similar_objects);
+        //assert!(jcrd1 > 0.70 && jcrd2 < 0.80);
     }
 }
