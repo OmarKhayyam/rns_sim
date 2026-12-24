@@ -1,0 +1,188 @@
+{
+  "shingle_size": 3,
+  "threshold": 0.8,
+  "min_shingles": 27.000000000000007,
+  "shingle_counts": {
+    "01_lighthouse.txt": 252,
+    "02_lighthouse_formatting.txt": 252,
+    "03_lighthouse_light_edits.txt": 252,
+    "04_lighthouse_paragraphs_swapped.txt": 252,
+    "05_lighthouse_heavy_rewrite.txt": 250,
+    "06_lighthouse_same_topic_different_text.txt": 218,
+    "07_sourdough.txt": 235,
+    "08_sourdough_appended.txt": 248,
+    "09_sourdough_typos.txt": 235,
+    "10_sourdough_first_half.txt": 113,
+    "11_monsoon.txt": 231,
+    "12_monsoon_with_header.txt": 236,
+    "13_chess.txt": 229,
+    "14_chess_edit_step1.txt": 229,
+    "15_chess_edit_step2.txt": 229,
+    "16_chess_edit_step3.txt": 230,
+    "17_too_short.txt": 6,
+    "18_empty.txt": 0
+  },
+  "pairs": [
+    {
+      "a": "01_lighthouse.txt",
+      "b": "02_lighthouse_formatting.txt",
+      "jaccard": 1.0,
+      "containment": 1.0,
+      "p_candidate_16x16": 1.0
+    },
+    {
+      "a": "01_lighthouse.txt",
+      "b": "03_lighthouse_light_edits.txt",
+      "jaccard": 0.931,
+      "containment": 0.9643,
+      "p_candidate_16x16": 0.9978
+    },
+    {
+      "a": "01_lighthouse.txt",
+      "b": "04_lighthouse_paragraphs_swapped.txt",
+      "jaccard": 0.9688,
+      "containment": 0.9841,
+      "p_candidate_16x16": 1.0
+    },
+    {
+      "a": "01_lighthouse.txt",
+      "b": "05_lighthouse_heavy_rewrite.txt",
+      "jaccard": 0.5937,
+      "containment": 0.748,
+      "p_candidate_16x16": 0.0038
+    },
+    {
+      "a": "02_lighthouse_formatting.txt",
+      "b": "03_lighthouse_light_edits.txt",
+      "jaccard": 0.931,
+      "containment": 0.9643,
+      "p_candidate_16x16": 0.9978
+    },
+    {
+      "a": "02_lighthouse_formatting.txt",
+      "b": "04_lighthouse_paragraphs_swapped.txt",
+      "jaccard": 0.9688,
+      "containment": 0.9841,
+      "p_candidate_16x16": 1.0
+    },
+    {
+      "a": "02_lighthouse_formatting.txt",
+      "b": "05_lighthouse_heavy_rewrite.txt",
+      "jaccard": 0.5937,
+      "containment": 0.748,
+      "p_candidate_16x16": 0.0038
+    },
+    {
+      "a": "03_lighthouse_light_edits.txt",
+      "b": "04_lighthouse_paragraphs_swapped.txt",
+      "jaccard": 0.9019,
+      "containment": 0.9484,
+      "p_candidate_16x16": 0.9667
+    },
+    {
+      "a": "03_lighthouse_light_edits.txt",
+      "b": "05_lighthouse_heavy_rewrite.txt",
+      "jaccard": 0.559,
+      "containment": 0.72,
+      "p_candidate_16x16": 0.0015
+    },
+    {
+      "a": "04_lighthouse_paragraphs_swapped.txt",
+      "b": "05_lighthouse_heavy_rewrite.txt",
+      "jaccard": 0.5737,
+      "containment": 0.732,
+      "p_candidate_16x16": 0.0022
+    },
+    {
+      "a": "07_sourdough.txt",
+      "b": "08_sourdough_appended.txt",
+      "jaccard": 0.9476,
+      "containment": 1.0,
+      "p_candidate_16x16": 0.9998
+    },
+    {
+      "a": "07_sourdough.txt",
+      "b": "09_sourdough_typos.txt",
+      "jaccard": 0.9262,
+      "containment": 0.9617,
+      "p_candidate_16x16": 0.9961
+    },
+    {
+      "a": "07_sourdough.txt",
+      "b": "10_sourdough_first_half.txt",
+      "jaccard": 0.4809,
+      "containment": 1.0,
+      "p_candidate_16x16": 0.0001
+    },
+    {
+      "a": "08_sourdough_appended.txt",
+      "b": "09_sourdough_typos.txt",
+      "jaccard": 0.8794,
+      "containment": 0.9617,
+      "p_candidate_16x16": 0.888
+    },
+    {
+      "a": "08_sourdough_appended.txt",
+      "b": "10_sourdough_first_half.txt",
+      "jaccard": 0.4556,
+      "containment": 1.0,
+      "p_candidate_16x16": 0.0001
+    },
+    {
+      "a": "09_sourdough_typos.txt",
+      "b": "10_sourdough_first_half.txt",
+      "jaccard": 0.444,
+      "containment": 0.9469,
+      "p_candidate_16x16": 0.0
+    },
+    {
+      "a": "11_monsoon.txt",
+      "b": "12_monsoon_with_header.txt",
+      "jaccard": 0.9788,
+      "containment": 1.0,
+      "p_candidate_16x16": 1.0
+    },
+    {
+      "a": "13_chess.txt",
+      "b": "14_chess_edit_step1.txt",
+      "jaccard": 0.9244,
+      "containment": 0.9607,
+      "p_candidate_16x16": 0.9952
+    },
+    {
+      "a": "13_chess.txt",
+      "b": "15_chess_edit_step2.txt",
+      "jaccard": 0.8394,
+      "containment": 0.9127,
+      "p_candidate_16x16": 0.6328
+    },
+    {
+      "a": "13_chess.txt",
+      "b": "16_chess_edit_step3.txt",
+      "jaccard": 0.7586,
+      "containment": 0.8646,
+      "p_candidate_16x16": 0.1761
+    },
+    {
+      "a": "14_chess_edit_step1.txt",
+      "b": "15_chess_edit_step2.txt",
+      "jaccard": 0.9083,
+      "containment": 0.952,
+      "p_candidate_16x16": 0.9791
+    },
+    {
+      "a": "14_chess_edit_step1.txt",
+      "b": "16_chess_edit_step3.txt",
+      "jaccard": 0.8214,
+      "containment": 0.9039,
+      "p_candidate_16x16": 0.5047
+    },
+    {
+      "a": "15_chess_edit_step2.txt",
+      "b": "16_chess_edit_step3.txt",
+      "jaccard": 0.9046,
+      "containment": 0.952,
+      "p_candidate_16x16": 0.9724
+    }
+  ]
+}
