@@ -17,6 +17,7 @@ pub mod SimilarityComputationAPI {
     use crate::compute_jaccard::Opts;
     use gxhash::{HashSet, HashSetExt, HashMap, HashMapExt};
     use rayon::prelude::*; 
+    use std::fmt;
     use regex::Regex;
     use std::error::Error;
     use std::io::Read;
@@ -25,9 +26,29 @@ pub mod SimilarityComputationAPI {
 
     static PAT: &str = r"[\p{L}\p{M}\p{N}]+";
 
-    struct ClusterResult {
+    #[derive(Debug)]
+    pub struct ClusterResult {
         clusters: Vec<Vec<String>>,
         skipped: Vec<String>,
+    }
+
+    impl fmt::Display for ClusterResult {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            for (i, c) in self.clusters.iter().enumerate() {
+                let _ = writeln!(f, "Cluster no. {}", i);
+                for g in c.iter() {
+                    let _ = writeln!(f, "Document ID: {}", g);
+                }
+            }
+            if !self.skipped.is_empty() {
+                for sf in self.skipped.iter() {
+                    let _ = writeln!(f, "Skipped file Document ID: {}", sf);
+                }
+            } else {
+                let _ = writeln!(f, "No files skipped.");
+            }
+            write!(f,"")
+        }
     }
 
     impl ClusterResult {
@@ -41,7 +62,7 @@ pub mod SimilarityComputationAPI {
         pub fn add_clusters(&mut self, cls: Vec<HashSet<&AnyDocument>>) -> Result<(), SketchError> {
             self.clusters.extend(cls.iter()
                 .map(|set| set.iter()
-                    .map(|d| d.get_filepath().to_string())
+                    .map(|d| d.get_filepath().to_string() )
                     .collect(),
                     ));
             Ok(())
@@ -91,12 +112,12 @@ pub mod SimilarityComputationAPI {
         // From vector of Doc structs create UserRequest
         let mut ur = UserRequest::new(cfg.clone());
         let mut skipped: Vec<String> = vec![];
-        let dmetadata: Vec<DocumentMetadata> = docs.iter().enumerate()
+        let dmetadata: Vec<(DocumentMetadata,&Doc)> = docs.iter().enumerate()
             .filter_map(
                 |(i, d)| {
                     // Check to skip a document processing.
                     if check_if_valid(&d.text, ur.get_config()) {
-                        Some(DocumentMetadata::new(d, i))
+                        Some((DocumentMetadata::new(d, i), d))
                     } else {
                         skipped.push(d.id.clone());
                         None
@@ -104,7 +125,6 @@ pub mod SimilarityComputationAPI {
                 }
             ).collect();
         ur.doclist.extend(dmetadata.into_iter()
-            .zip(docs)
             .map(
                 |(dm, d)| EachDocument::new(dm, d)
             ));
@@ -201,7 +221,7 @@ pub mod compute_jaccard {
             } 
         }
     }
-/***START**
+
     fn get_permutations<'a>(docs: &[&'a AnyDocument]) -> Vec<(&'a AnyDocument, &'a AnyDocument)> {
         let numdocs = docs.len();
         let mut op_vec: Vec<(&AnyDocument, &AnyDocument)> = vec![];
@@ -214,6 +234,7 @@ pub mod compute_jaccard {
         op_vec
     }
 
+/***START**
     #[derive(Serialize)]
     struct AllClusters<'a> {
         pub all_clusters: Vec<Cluster<'a>>,
@@ -589,6 +610,7 @@ pub mod compute_jaccard {
         final_clusters.sort_unstable_by_key(|s| std::cmp::Reverse(s.len()));
         Ok(final_clusters)
     }
+END********/
 
     pub fn identify_similar(
         doclist: &Vec<&str>, 
@@ -605,7 +627,7 @@ pub mod compute_jaccard {
         let mut adoclist: Vec<AnyDocument> = doclist
             .into_par_iter()
             .enumerate()
-            .map(|i, d| AnyDocument::new_withfile(i as u32, String::from(*d), opts.shingle_size))
+            .map(|(i, d)| AnyDocument::new_withfile(i as u32, String::from(*d), opts.shingle_size))
             .collect();
         adoclist.par_iter_mut().for_each(|d| {
             let _ = d.create_shingles(); 
@@ -661,8 +683,8 @@ pub mod compute_jaccard {
             Some(similar_files) 
         }
     }
-    // END
 
+/****START
     pub fn identify_similar_200seeds(
         doclist: &Vec<&str>, 
         opts: Opts,
@@ -734,6 +756,7 @@ pub mod compute_jaccard {
             Some(similar_files) 
         }
     }
+END****/
 
     pub fn compute_jaccard_resemblance_document(
         doc1: Vec<i64>, 
@@ -741,7 +764,7 @@ pub mod compute_jaccard {
         sh_sz: u8,
     ) -> Option<f64> {
         let mut docu1: AnyDocument = AnyDocument::new_document(0 as u32, Some(Box::new(doc1)), sh_sz);
-        let mut docu2: AnyDocument = AnyDocument::new_document(0 as u32, Some(Box::new(doc2)), sh_sz);
+        let mut docu2: AnyDocument = AnyDocument::new_document(1 as u32, Some(Box::new(doc2)), sh_sz);
         let _ = docu1.create_shingles();
         let _ = docu1.compute_hash_64bit();
         let _ = docu2.create_shingles();
@@ -785,7 +808,6 @@ pub mod compute_jaccard {
         let jaccard = inter as f64 / union as f64;
         Some(jaccard)
     }
-END****/
 }
 
 pub mod shingler {
@@ -1107,12 +1129,25 @@ pub mod ust_support {
 END *******/
 #[cfg(test)]
 mod tests {
-    /*
     use crate::compute_jaccard::{
-        Opts, compute_jaccard_resemblance_document, compute_jaccard_resemblance_withfile,
-        get_document_clusters, identify_similar, identify_similar_200seeds,
+        compute_jaccard_resemblance_document,
+        compute_jaccard_resemblance_withfile,
+        identify_similar, Opts,
     };
-    */
+    use crate::UFV2::UnionFindV2::{
+        get_document_clusters_v1,
+    };
+    use std::fs::File;
+    use std::io::Read;
+    use crate::document::Doc;
+    use crate::config::Config;
+    use rand::distr::Alphanumeric;
+    use rand::RngExt;
+    use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+    use crate::SimilarityComputationAPI::{
+        cluster_docs, ClusterResult,
+        SketchError,
+    };
     use crate::shingler::AnyDocument;
 
     /*****START - Hiding Ngram support.
@@ -1229,7 +1264,7 @@ mod tests {
         let _ = adoc.compute_minhash_64bit();
         assert_eq!(adoc.minhashes.len(), 256);
     }
-/*** START - TESTS
+
     #[test]
     fn test_jaccard_computation_document_50pc_unlike_documents() {
         let doc1 = (0..1000).collect::<Vec<i64>>();
@@ -1245,8 +1280,6 @@ mod tests {
     fn test_jaccard_computation_withfile_unlike_files() {
         //These commented files can be considered large files that would result in quite a large
         //numbers of shingles.
-        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt";
-        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
         let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt";
         let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt";
         let Some(jcrd) = 
@@ -1352,8 +1385,6 @@ mod tests {
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
             "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt",
         ];
-        //let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
-        //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
         let tions = Opts { 
             threshold: 0.5, 
             shingle_size: 4, 
@@ -1362,123 +1393,81 @@ mod tests {
         else { 
             todo!() 
         };
-        //println!("IDENTIFY SIMILAR DOCUMENTS: Similar objects\n===============\n{:?}\n", similar_objects);
         assert_eq!(similar_objects.len(), 4);    
-        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
-    }
-/**
-    #[test]
-    fn test_clustering_documents() {
-        let doclist: Vec<&str> = vec![
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/alex_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/amusements_in_mathematics.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/doyle_2.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/dumas_2.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/ernest_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt",
-        ];
-        //let tions = Opts::default(); //shingle_size(window) == 6, threshold == 0.8
-        //let tions = Opts { threshold: 0.1, ..Default::default() }; //shingle_size(window) == 6, threshold == 0.8
-        let tions = Opts { 
-            threshold: 0.5, 
-            shingle_size: 4, 
-        }; //shingle_size(window) == 6, threshold == 0.8
-        let Ok(doc_clusters) = get_document_clusters(&doclist, tions) else { 
-            todo!() 
-        };
-        println!("\n***Test clusters: {doc_clusters}\n");
-        let clusters:Vec<Vec<&str>> = serde_json::from_str(&doc_clusters)
-            .expect("Error: Could not extract values from JSON string.");
-        assert_eq!(clusters.len(), 2);    
-        assert_eq!(clusters[0].len(), 3);    
-        //let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        //let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        //let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
-    }
-**/
-    #[test]
-    fn test_comparison_jaccard_computation_and_minhash() {
-        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
-        //characters.
-        let doclist: Vec<&str> = vec![
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
-        ];
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
-        let Some(jcrd1) = 
-            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
-        else { 
-            todo!() 
-        };
-        //println!("***Full Jaccard results (jcrd1 - 256): {}", jcrd1);
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        let Some(jcrd2) = 
-            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
-        else { 
-            todo!() 
-        };
-        //println!("***Full Jaccard results (jcrd2 - 256): {}", jcrd2);
-        let tions = Opts { 
-            threshold: 0.5, 
-            shingle_size: 2, 
-        }; //shingle_size(window) == 6, threshold == 0.8
-        let Some(similar_objects) = identify_similar(&doclist, tions) 
-        else { 
-            todo!() 
-        };
-        //println!("\nSimilar Objects results(256 - seeds): {:?}", similar_objects);
-        //assert!(jcrd1 > 0.70 && jcrd2 < 0.80);
+        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
+        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
+        let Some(jcrd) = compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) else { todo!() };
+        if let Some(idx) = similar_objects
+                          .iter()
+                          .position(
+                              |((a, b), _)| (a == doc1 && b == doc2) || (a == doc2 && b == doc1)
+                          )
+        {
+            assert!((similar_objects[idx].1 - jcrd).abs() < 0.05);
+        } else { todo!() };
     }
 
-    #[test]
-    fn test_comparison_jaccard_computation_and_minhash_200seeds() {
-        //These files are unlike, but not a 100%, kroll_1 is 785 characters, and kroll_2 is 608
-        //characters.
-        let doclist: Vec<&str> = vec![
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt",
-            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt",
-        ];
-        /***
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_1.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/kroll_2.txt";
-        let Some(jcrd1) = 
-            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
-        else { 
-            todo!() 
-        };
-        println!("***[kroll] Compare with 200 seeds - Full Jaccard results (jcrd1 - 256): {}", jcrd1);
-        ***/
-        let doc1 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic.txt";
-        let doc2 = "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/game_of_logic_NEW.txt";
-        let Some(jcrd2) = 
-            compute_jaccard_resemblance_withfile(doc1.to_string(), doc2.to_string(), 2) 
-        else { 
-            todo!() 
-        };
-        println!("***[game_of_logic] compare with 200 seeds - Full Jaccard results (jcrd2 - 256): {}", jcrd2);
-        let tions = Opts { 
-            threshold: 0.1, //so I get to see all results
-            shingle_size: 2, // to match above window
-        }; 
-        let Some(similar_objects) = identify_similar_200seeds(&doclist, tions) 
-        //let Some(similar_objects) = identify_similar(&doclist, tions) 
-        else { 
-            todo!() 
-        };
-        println!("\nSimilar Objects results (200 - seeds): \n{:?}", similar_objects);
-        //assert!(jcrd1 > 0.70 && jcrd2 < 0.80);
+    fn get_docs(strvec: &[&str]) -> Option<Vec<Doc>> {
+        let mut docs: Vec<Doc> = vec![];
+        let len: usize = 10; //fixed length user provided doc id
+        if strvec.is_empty() { None } else {
+            for strng in strvec {
+                let file_contents = std::fs::read_to_string(&strng)
+                    .unwrap_or_else(|e| panic!("could not read {strng:?}: {e}"));
+                docs.push(Doc::new(
+                        file_contents, 
+                        false, 
+                        strng
+                        .rsplit('/')
+                        .next()
+                        .unwrap().to_string()
+                        ));
+            }
+            Some(docs)
+        }
     }
-END****/
+
+    //WIP
+    #[test]
+    fn test_cluster_docs() {
+        // Will use this vector of files to create struct Doc s
+        let doclist: Vec<&str> = vec![
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/01_lighthouse.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/10_sourdough_first_half.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/02_lighthouse_formatting.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/11_monsoon.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/03_lighthouse_light_edits.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/12_monsoon_with_header.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/04_lighthouse_paragraphs_swapped.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/13_chess.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/05_lighthouse_heavy_rewrite.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/14_chess_edit_step1.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/06_lighthouse_same_topic_different_text.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/15_chess_edit_step2.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/07_sourdough.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/16_chess_edit_step3.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/08_sourdough_appended.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/17_too_short.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/09_sourdough_typos.txt",
+            "/Users/rahulns/Documents/rust_learning/projects/rns_sim/test_data/minhash_test_docs/18_empty.txt"
+        ];
+        let docs: Vec<Doc> = get_docs(&doclist).expect("No documents found. Probably an empty list.");
+        let tions = Opts { 
+            threshold: 0.8, 
+            shingle_size: 7, 
+        }; 
+        for doc in docs.iter() {
+            println!("Test Cluster Docs: {}", doc);
+        }
+        for seed in 0..5u64 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let mut docs_rnd = docs.clone();
+            docs_rnd.shuffle(&mut rng);
+            if let Ok(cr) = cluster_docs(&docs_rnd, Config::new(tions.shingle_size, tions.threshold as f32)) {
+                println!("{}", cr);
+            } else {
+                todo!();
+            }
+        }
+    }
 }

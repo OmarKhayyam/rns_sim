@@ -22,7 +22,7 @@ pub mod UnionFindV2 {
     // WIP 
     struct AllClusters_v1<'a> {
         pub all_clusters: Vec<Cluster_v1<'a>>,
-        highest_cid: isize,
+        highest_cid: usize,
         all_ids: HashMap<u32, usize>, //-> AnyDocument.docid, index into all_clusters vector
     }
 
@@ -30,7 +30,7 @@ pub mod UnionFindV2 {
         fn new() -> Self {
             Self { 
                 all_clusters: vec![], 
-                highest_cid: -1isize,
+                highest_cid: 0 as usize,
                 all_ids: HashMap::new(),
             }
         }
@@ -44,12 +44,12 @@ pub mod UnionFindV2 {
             docs: (&'a AnyDocument, &'a AnyDocument),
         ) -> Result<(), SketchError> {
             if !self.all_clusters.is_empty() {
-                self.highest_cid = self.highest_cid + 1isize;
+                self.highest_cid = self.highest_cid + 1 as usize;
             }
-            self.all_ids.insert(docs.0.get_docid(), self.highest_cid as usize);
-            self.all_ids.insert(docs.1.get_docid(), self.highest_cid as usize);
+            self.all_ids.insert(docs.0.get_docid(), self.highest_cid);
+            self.all_ids.insert(docs.1.get_docid(), self.highest_cid);
             self.all_clusters.
-                push(Cluster_v1::new(self.highest_cid as usize, docs));
+                push(Cluster_v1::new(self.highest_cid, docs));
             Ok(())
         }
 
@@ -177,7 +177,7 @@ pub mod UnionFindV2 {
             count += 1;
         }
         doclist.par_iter_mut().for_each(|d| {
-            let _ = d.create_shingles(); 
+            //let _ = d.create_shingles();  -- We don't need this
             let _ = d.compute_minhash_64bit(); 
         });
         doclist.iter().for_each(|d| {

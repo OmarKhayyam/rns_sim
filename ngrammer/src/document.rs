@@ -1,3 +1,5 @@
+use std::fmt;
+
 pub struct DocumentMetadata {
     internal_docid: usize,
     is_path: bool,
@@ -40,8 +42,21 @@ impl EachDocument {
         }
 }
 
+#[derive(Clone)]
 pub struct Doc {
     pub id: String,
     is_path: bool,
     pub text: String, //this could be a path string or the actual contents
+}
+
+impl fmt::Display for Doc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "***Usergenid: {} Text: {}", self.id, &self.text)
+    }
+}
+
+impl Doc {
+    pub fn new(payload_text: String, is_path: bool, id: String) -> Self {
+        Self { text: payload_text, is_path: is_path, id: id }
+    }
 }
