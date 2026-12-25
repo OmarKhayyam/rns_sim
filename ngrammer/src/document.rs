@@ -51,12 +51,12 @@ pub struct Doc {
 
 impl fmt::Display for Doc {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "***Usergenid: {} Text: {}", self.id, &self.text)
+        write!(f, "***Usergenid: {} Text: {}", self.id, &self.text[0..20])
     }
 }
 
 impl Doc {
     pub fn new(payload_text: String, is_path: bool, id: String) -> Self {
-        Self { text: payload_text, is_path: is_path, id: id }
+        Self { text: payload_text, is_path, id }
     }
 }

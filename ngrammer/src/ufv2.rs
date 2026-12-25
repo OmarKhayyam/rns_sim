@@ -1,9 +1,8 @@
-pub mod UnionFindV2 { 
+pub mod union_find_v2 { 
     use crate::shingler::AnyDocument;
     use crate::compute_jaccard::{Slot, Bands, Opts};
     use gxhash::{HashSet, HashSetExt, HashMap, HashMapExt};
     use rayon::prelude::*; 
-    use std::error::Error;
     pub use crate::error::SketchError;
     use std::mem;
 
@@ -20,17 +19,17 @@ pub mod UnionFindV2 {
     }
 
     // WIP 
-    struct AllClusters_v1<'a> {
-        pub all_clusters: Vec<Cluster_v1<'a>>,
+    struct AllClustersV1<'a> {
+        pub all_clusters: Vec<ClusterV1<'a>>,
         highest_cid: usize,
         all_ids: HashMap<u32, usize>, //-> AnyDocument.docid, index into all_clusters vector
     }
 
-    impl<'a> AllClusters_v1<'a> {
+    impl<'a> AllClustersV1<'a> {
         fn new() -> Self {
             Self { 
                 all_clusters: vec![], 
-                highest_cid: 0 as usize,
+                highest_cid: 0_usize,
                 all_ids: HashMap::new(),
             }
         }
@@ -44,12 +43,12 @@ pub mod UnionFindV2 {
             docs: (&'a AnyDocument, &'a AnyDocument),
         ) -> Result<(), SketchError> {
             if !self.all_clusters.is_empty() {
-                self.highest_cid = self.highest_cid + 1 as usize;
+                self.highest_cid += 1_usize;
             }
             self.all_ids.insert(docs.0.get_docid(), self.highest_cid);
             self.all_ids.insert(docs.1.get_docid(), self.highest_cid);
             self.all_clusters.
-                push(Cluster_v1::new(self.highest_cid, docs));
+                push(ClusterV1::new(self.highest_cid, docs));
             Ok(())
         }
 
@@ -65,7 +64,7 @@ pub mod UnionFindV2 {
         // This should always be used before merge() in Clusters_V1
         pub fn move_cluster(
             &mut self,
-            src_cid: usize,
+            _src_cid: usize,
             dest_cid: usize,
         ) -> Result<(), SketchError> {
             self.all_ids.values_mut().for_each(|v| *v = dest_cid);
@@ -75,13 +74,13 @@ pub mod UnionFindV2 {
     }
 
     // WIP
-    struct Cluster_v1<'a> {
+    struct ClusterV1<'a> {
         tombstone: bool,
         parent_id: usize,
         pub cluster: HashSet<&'a AnyDocument>,
     }
 
-    impl<'a> Cluster_v1<'a> {
+    impl<'a> ClusterV1<'a> {
         fn new(p_id: usize, fp: (&'a AnyDocument, &'a AnyDocument)) -> Self {
             Self { 
                 parent_id: p_id, 
@@ -108,23 +107,19 @@ pub mod UnionFindV2 {
             Ok(())
         }
 
-        pub fn merge(&mut self, c: &mut Cluster_v1<'a>) -> Result<(), SketchError> {
+        pub fn merge(&mut self, c: &mut ClusterV1<'a>) -> Result<(), SketchError> {
             self.cluster.extend(mem::take(&mut c.cluster)); // will this consume c.cluster?
             c.set_tombstone()?;
             Ok(())
         }
     }
 
-    fn find_union_v1(ac: &AllClusters_v1, doc: &AnyDocument) -> Option<usize> {
-        if let Some(position) = ac.all_ids.get(&doc.get_docid()) {
-            Some(*position)
-        } else {
-            None
-        }
+    fn find_union_v1(ac: &AllClustersV1, doc: &AnyDocument) -> Option<usize> {
+        ac.all_ids.get(&doc.get_docid()).copied()
     }
 
     fn add_to_cluster_v1<'a>(
-        ac: &mut AllClusters_v1<'a>, 
+        ac: &mut AllClustersV1<'a>, 
         oop: (&'a AnyDocument, &'a AnyDocument)
     ) -> Result<(), SketchError> {
        if ac.is_empty() {
@@ -166,7 +161,7 @@ pub mod UnionFindV2 {
     //Operates on an entire AnyDocument struct instead of just &strs
     pub fn get_document_clusters_v1(
         doclist: &mut Vec<AnyDocument>, 
-        opts: Opts,
+        _opts: Opts,
     ) -> Result<Vec<HashSet<&AnyDocument>>, SketchError> {
         // We are assuming 256 slots, with 16 slots each here.
         let mut bands: Bands = Bands::new(16usize);
@@ -197,11 +192,10 @@ pub mod UnionFindV2 {
                 .similar_pairs
                 .iter()
                 .filter(|(_key, value)| value.len() > 1)
-                .map(|(_k, v)| get_permutations(v))
-                .flatten(),
+                .flat_map(|(_k, v)| get_permutations(v)),
             );
         }
-        let mut allc: AllClusters_v1 = AllClusters_v1::new();
+        let mut allc: AllClustersV1 = AllClustersV1::new();
         for pair in pair_list.iter() {
             add_to_cluster_v1(&mut allc, (pair.0, pair.1))?;
         }
