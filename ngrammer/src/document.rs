@@ -7,17 +7,17 @@ pub struct DocumentMetadata {
 }
 
 impl DocumentMetadata {
-	pub fn new(d: &Doc, internal_id: usize) -> Self {
-		Self { 
-			internal_docid: internal_id, 
-		       	is_path: d.is_path, 
-			userprovided_docid: d.id.clone() 
-		}
-	}
-
-        pub fn get_userdocid(&self) -> String {
-            self.userprovided_docid.clone()
+    pub fn new(d: &Doc, internal_id: usize) -> Self {
+        Self {
+            internal_docid: internal_id,
+            is_path: d.is_path,
+            userprovided_docid: d.id.clone(),
         }
+    }
+
+    pub fn get_userdocid(&self) -> String {
+        self.userprovided_docid.clone()
+    }
 }
 
 pub struct EachDocument {
@@ -26,20 +26,20 @@ pub struct EachDocument {
 }
 
 impl EachDocument {
-	pub fn new(dm: DocumentMetadata, d: &Doc) -> Self {
-		Self {
-			md: dm,
-			adseed: d.text.clone(),
-		}
-	}
-
-        pub fn get_adseed(&self) -> String {
-            self.adseed.clone()
+    pub fn new(dm: DocumentMetadata, d: &Doc) -> Self {
+        Self {
+            md: dm,
+            adseed: d.text.clone(),
         }
+    }
 
-        pub fn get_metadata(&self) -> &DocumentMetadata {
-            &self.md
-        }
+    pub fn get_adseed(&self) -> String {
+        self.adseed.clone()
+    }
+
+    pub fn get_metadata(&self) -> &DocumentMetadata {
+        &self.md
+    }
 }
 
 #[derive(Clone)]
@@ -57,6 +57,10 @@ impl fmt::Display for Doc {
 
 impl Doc {
     pub fn new(payload_text: String, is_path: bool, id: String) -> Self {
-        Self { text: payload_text, is_path, id }
+        Self {
+            text: payload_text,
+            is_path,
+            id,
+        }
     }
 }

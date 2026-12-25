@@ -1,4 +1,3 @@
-
 use crate::error::SketchError;
 
 #[derive(Clone, Copy)]
@@ -10,12 +9,17 @@ pub struct Config {
 
 impl Config {
     pub fn new(w: u8, st: f32) -> Self {
-        Self { window: w, similarity_threshold: st }
+        Self {
+            window: w,
+            similarity_threshold: st,
+        }
     }
 
     pub fn validate(&self) -> Result<(), SketchError> {
         if !(0.0..1.0).contains(&self.similarity_threshold) {
-            return Err(SketchError::InvalidConfig("threshold must be in [0, 1)".into()));
+            return Err(SketchError::InvalidConfig(
+                "threshold must be in [0, 1)".into(),
+            ));
         }
         Ok(())
     }

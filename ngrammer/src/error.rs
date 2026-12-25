@@ -16,5 +16,5 @@ pub enum SketchError {
     InvalidConfig(String),
 
     #[error(transparent)]
-    Io(#[from] std::io::Error),    // lets `?` convert file-reading errors automatically
+    Io(#[from] std::io::Error), // lets `?` convert file-reading errors automatically
 }
