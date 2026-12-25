@@ -74,7 +74,6 @@ pub mod similarity_computation_api {
         }
     }
 
-    // WIP
     fn preprocess_document(s: &str) -> Option<Vec<String>> {
         // Normalize, tokenize - right now, we are only going to support English
         if s.trim().is_empty() {
@@ -90,14 +89,12 @@ pub mod similarity_computation_api {
         }
     }
 
-    // WIP
     fn check_if_valid(t: &str, cfg: &Config) -> bool {
         let win = cfg.get_window();
         let thr = cfg.get_threshold();
         t.len() > win as usize * ((1.0f32 + thr) / (1.0f32 - thr)) as usize
     }
 
-    // WIP
     pub fn cluster_docs(docs: &[Doc], cfg: Config) -> Result<ClusterResult, SketchError> {
         if docs.is_empty() {
             return Err(SketchError::EmptyInput);
@@ -154,7 +151,6 @@ pub mod similarity_computation_api {
                 adoc
             })
             .collect();
-        // WIP - Have to add new code here
         let options = Opts {
             threshold: ur.get_config().get_threshold() as f64,
             shingle_size: ur.get_config().get_window(),
@@ -965,7 +961,6 @@ mod tests {
         }
     }
 
-    //WIP
     #[test]
     fn test_cluster_docs() {
         // Will use this vector of files to create struct Doc s
