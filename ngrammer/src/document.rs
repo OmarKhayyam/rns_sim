@@ -1,16 +1,16 @@
 use std::fmt;
 
 pub struct DocumentMetadata {
-    internal_docid: usize,
-    is_path: bool,
+    _internal_docid: usize,
+    _is_path: bool,
     userprovided_docid: String,
 }
 
 impl DocumentMetadata {
     pub fn new(d: &Doc, internal_id: usize) -> Self {
         Self {
-            internal_docid: internal_id,
-            is_path: d.is_path,
+            _internal_docid: internal_id,
+            _is_path: d.is_path,
             userprovided_docid: d.id.clone(),
         }
     }
@@ -33,7 +33,7 @@ impl EachDocument {
         }
     }
 
-    pub fn get_adseed(&self) -> String {
+    pub fn _get_adseed(&self) -> String {
         self.adseed.clone()
     }
 

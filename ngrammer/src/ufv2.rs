@@ -66,10 +66,13 @@ pub mod union_find_v2 {
         // This should always be used before merge() in Clusters_V1
         pub fn move_cluster(
             &mut self,
-            _src_cid: usize,
+            src_cid: usize,
             dest_cid: usize,
         ) -> Result<(), SketchError> {
-            self.all_ids.values_mut().for_each(|v| *v = dest_cid);
+            //self.all_ids.values_mut().for_each(|v| *v = dest_cid);
+            for d in self.all_clusters[src_cid].cluster.iter() {
+                self.all_ids.insert(d.get_docid(), dest_cid);
+            }
             Ok(())
         }
     }
@@ -77,14 +80,14 @@ pub mod union_find_v2 {
     // WIP
     struct ClusterV1<'a> {
         tombstone: bool,
-        parent_id: usize,
+        _parent_id: usize,
         pub cluster: HashSet<&'a AnyDocument>,
     }
 
     impl<'a> ClusterV1<'a> {
         fn new(p_id: usize, fp: (&'a AnyDocument, &'a AnyDocument)) -> Self {
             Self {
-                parent_id: p_id,
+                _parent_id: p_id,
                 cluster: HashSet::from([fp.0, fp.1].into_iter().collect()),
                 tombstone: false,
             }
@@ -200,6 +203,8 @@ pub mod union_find_v2 {
         }
         let mut allc: AllClustersV1 = AllClustersV1::new();
         for pair in pair_list.iter() {
+            //Debugging
+            //eprintln!("PAIR {} <-> {}", pair.0.get_filepath(), pair.1.get_filepath());
             add_to_cluster_v1(&mut allc, (pair.0, pair.1))?;
         }
         let mut final_clusters: Vec<HashSet<&AnyDocument>> = allc
