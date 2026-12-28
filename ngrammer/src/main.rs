@@ -1,22 +1,27 @@
-mod env_mgmt;
-mod handlers;
+use ngrammer::auth::{KeySource, Verifier};
+use ngrammer::config::AuthConfig;
+use ngrammer::env_mgmt::SimilarityConfig;
+use ngrammer::server::{AppState, app};
+use std::{collections::HashMap, sync::Arc};
 
-use crate::env_mgmt::SimilarityConfig;
-use crate::handlers::{
-    health, about,
-    receive_clusters_input
-};
-use axum::{Router, routing::get, extract::DefaultBodyLimit, routing::post};
- 
 #[tokio::main]
 async fn main() {
     let cfg: SimilarityConfig = SimilarityConfig::get_similarity_env().unwrap();
-    let app = Router::new().route("/v1/health", get(health))
-        .route("/about", get(about))
-        .route("/v1/clusters", post(receive_clusters_input))
-            .layer(DefaultBodyLimit::max(cfg.data_limit as usize * 1024 * 1024));
-    let bindstr = format!("0.0.0.0:{}",cfg.port); 
+    tracing_subscriber::fmt().init();
+    let auth = AuthConfig::from_env().expect("auth settings");
+    let verifier = Verifier::new(
+        KeySource::remote(&auth.jwks_url),
+        &auth.issuer,
+        &auth.audience,
+    );
+    let tenants = HashMap::from([("pilot-client".to_string(), "pilot".to_string())]);
+    let state = AppState {
+        verifier: Arc::new(verifier),
+        tenants: Arc::new(tenants),
+    };
+
+    let bindstr = format!("0.0.0.0:{}", cfg.port);
     let listener = tokio::net::TcpListener::bind(&bindstr).await.unwrap();
     println!("Listening on http://localhost:{0}", cfg.port);
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app(state)).await.unwrap();
 }

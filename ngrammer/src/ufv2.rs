@@ -64,11 +64,7 @@ pub mod union_find_v2 {
         }
 
         // This should always be used before merge() in Clusters_V1
-        pub fn move_cluster(
-            &mut self,
-            src_cid: usize,
-            dest_cid: usize,
-        ) -> Result<(), SketchError> {
+        pub fn move_cluster(&mut self, src_cid: usize, dest_cid: usize) -> Result<(), SketchError> {
             //self.all_ids.values_mut().for_each(|v| *v = dest_cid);
             for d in self.all_clusters[src_cid].cluster.iter() {
                 self.all_ids.insert(d.get_docid(), dest_cid);

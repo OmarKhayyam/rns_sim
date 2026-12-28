@@ -1,5 +1,25 @@
 use crate::error::SketchError;
 
+#[derive(Clone, Debug)]
+pub struct AuthConfig {
+    pub issuer: String,
+    pub jwks_url: String,
+    pub audience: String,
+}
+
+impl AuthConfig {
+    pub fn from_env() -> Result<Self, SketchError> {
+        let req = |k: &str| {
+            std::env::var(k).map_err(|_| SketchError::InvalidConfig(format!("{k} is not set")))
+        };
+        Ok(Self {
+            issuer: req("AUTH_ISSUER")?,
+            jwks_url: req("AUTH_JWKS_URL")?,
+            audience: req("AUTH_AUDIENCE")?,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Config {
     window: u8,

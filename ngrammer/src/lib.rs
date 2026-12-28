@@ -1,7 +1,12 @@
+pub mod auth;
+pub mod auth_layer;
 pub mod config;
 pub mod document;
+pub mod env_mgmt;
 pub mod error;
+pub mod handlers;
 mod request;
+pub mod server;
 mod ufv2;
 
 pub mod similarity_computation_api {
@@ -14,11 +19,11 @@ pub mod similarity_computation_api {
     use crate::ufv2::union_find_v2::get_document_clusters_v1;
     pub use error::SketchError;
     use gxhash::{HashSet, HashSetExt};
-    use rayon::prelude::*;
     use rayon::iter::Either;
+    use rayon::prelude::*;
     use regex::Regex;
-    use std::fmt;
     use serde::Serialize;
+    use std::fmt;
     use unicode_normalization::UnicodeNormalization;
 
     static PAT: &str = r"[\p{L}\p{M}\p{N}]+";
@@ -94,7 +99,7 @@ pub mod similarity_computation_api {
     fn min_shingles(cfg: &Config) -> usize {
         let w = cfg.get_window() as f32;
         let t = cfg.get_threshold();
-        (w * (1.0 + t) / (1.0 - t)).ceil() as usize      
+        (w * (1.0 + t) / (1.0 - t)).ceil() as usize
     }
 
     fn check_if_valid(t: &str, cfg: &Config) -> bool {
@@ -127,11 +132,8 @@ pub mod similarity_computation_api {
                 .map(|(dm, d)| EachDocument::new(dm, d)),
         );
         // Populate the documents
-        let (mut allweneed, skipped): (Vec<AnyDocument>, Vec<String>) = ur
-            .doclist
-            .par_iter()
-            .enumerate()
-            .partition_map(|(i, dl)| {
+        let (mut allweneed, skipped): (Vec<AnyDocument>, Vec<String>) =
+            ur.doclist.par_iter().enumerate().partition_map(|(i, dl)| {
                 if !check_if_valid(&dl.adseed, &cfg) {
                     return Either::Right(dl.get_metadata().get_userdocid());
                 }
@@ -148,11 +150,8 @@ pub mod similarity_computation_api {
                 if shingles.len() < min_shingles(&cfg) {
                     return Either::Right(dl.get_metadata().get_userdocid());
                 }
-                let mut adoc = AnyDocument::new_withfile(
-                    i as u32,
-                    dl.get_metadata().get_userdocid(),
-                    w,
-                );
+                let mut adoc =
+                    AnyDocument::new_withfile(i as u32, dl.get_metadata().get_userdocid(), w);
                 let _ = adoc.extend_shingles(shingles);
                 Either::Left(adoc)
             });
@@ -160,7 +159,12 @@ pub mod similarity_computation_api {
         for (pos, d) in allweneed.iter_mut().enumerate() {
             d.set_docid(pos as u32);
         }
-        debug_assert!(allweneed.iter().enumerate().all(|(p, d)| d.get_docid() as usize == p));
+        debug_assert!(
+            allweneed
+                .iter()
+                .enumerate()
+                .all(|(p, d)| d.get_docid() as usize == p)
+        );
 
         let options = Opts {
             threshold: ur.get_config().get_threshold() as f64,
@@ -700,8 +704,8 @@ mod tests {
     use crate::document::Doc;
     use crate::shingler::AnyDocument;
     use crate::similarity_computation_api::cluster_docs;
-    use std::collections::{BTreeMap, BTreeSet};
     use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+    use std::collections::{BTreeMap, BTreeSet};
 
     /*****START - Hiding Ngram support.
         #[test]
@@ -983,7 +987,7 @@ mod tests {
         let expected_skipped: BTreeSet<&str> = expected_skipped.iter().copied().collect();
 
         // Where each document *was* put. Also catches a document reported more than once.
-        let mut seen: BTreeMap<String, String> = BTreeMap::new();   // id → "cluster N" or "skipped"
+        let mut seen: BTreeMap<String, String> = BTreeMap::new(); // id → "cluster N" or "skipped"
         let mut place = |id: &str, where_: String, problems: &mut Vec<String>| {
             if let Some(prev) = seen.insert(id.to_string(), where_.clone()) {
                 problems.push(format!("{id}: reported twice ({prev} and {where_})"));
@@ -996,10 +1000,14 @@ mod tests {
             }
 
             // All members of one result cluster must share one expected cluster.
-            let homes: BTreeSet<Option<usize>> =
-                c.iter().map(|id| expected_home.get(id.as_str()).copied().flatten()).collect();
+            let homes: BTreeSet<Option<usize>> = c
+                .iter()
+                .map(|id| expected_home.get(id.as_str()).copied().flatten())
+                .collect();
             if homes.len() > 1 || homes.contains(&None) {
-                problems.push(format!("cluster {gi} mixes documents that should not be together: {c:?}"));
+                problems.push(format!(
+                    "cluster {gi} mixes documents that should not be together: {c:?}"
+                ));
             }
         }
         for id in got_skipped {
@@ -1009,7 +1017,8 @@ mod tests {
         // Each expected cluster must appear as exactly one result cluster, complete.
         for (ci, exp) in expected_clusters.iter().enumerate() {
             let exp_set: BTreeSet<&str> = exp.iter().copied().collect();
-            let matching: Vec<&Vec<String>> = got_clusters.iter()
+            let matching: Vec<&Vec<String>> = got_clusters
+                .iter()
                 .filter(|c| c.iter().any(|id| exp_set.contains(id.as_str())))
                 .collect();
             match matching.as_slice() {
@@ -1020,14 +1029,20 @@ mod tests {
                         problems.push(format!("{id}: should be with {exp:?}, but isn't"));
                     }
                 }
-                many => problems.push(format!("expected cluster {ci} {exp:?} is split into {} pieces: {many:?}", many.len())),
+                many => problems.push(format!(
+                    "expected cluster {ci} {exp:?} is split into {} pieces: {many:?}",
+                    many.len()
+                )),
             }
         }
 
         // Skipped documents, and documents that went missing.
         for &id in &expected_skipped {
             if seen.get(id).map(String::as_str) != Some("skipped") {
-                problems.push(format!("{id}: should be skipped, but was {:?}", seen.get(id)));
+                problems.push(format!(
+                    "{id}: should be skipped, but was {:?}",
+                    seen.get(id)
+                ));
             }
         }
         for id in got_skipped {
@@ -1037,13 +1052,11 @@ mod tests {
         }
         for id in all_ids {
             let home = expected_home[id.as_str()];
-            if home.is_none() && !expected_skipped.contains(id.as_str()) {
-                if let Some(w) = seen.get(id.as_str()) {
+            if home.is_none() && !expected_skipped.contains(id.as_str()) 
+                && let Some(w) = seen.get(id.as_str()) {
                     problems.push(format!("{id}: should be on its own, but was put in {w}"));
-                }
             }
         }
-
         problems
     }
 
@@ -1092,7 +1105,7 @@ mod tests {
             get_docs(&doclist).expect("No documents found. Probably an empty list.");
 
         let all_ids: Vec<String> = docs.iter().map(|d| d.id.clone()).collect();
-        
+
         let tions = Opts {
             threshold: 0.8,
             shingle_size: 3,
@@ -1109,15 +1122,33 @@ mod tests {
                     &cr.clusters,
                     &cr.skipped,
                     &[
-                        vec!["13_chess.txt", "14_chess_edit_step1.txt", "15_chess_edit_step2.txt", "16_chess_edit_step3.txt"],
-                        vec!["01_lighthouse.txt", "02_lighthouse_formatting.txt", "03_lighthouse_light_edits.txt", "04_lighthouse_paragraphs_swapped.txt"],
-                        vec!["07_sourdough.txt", "08_sourdough_appended.txt", "09_sourdough_typos.txt"],
+                        vec![
+                            "13_chess.txt",
+                            "14_chess_edit_step1.txt",
+                            "15_chess_edit_step2.txt",
+                            "16_chess_edit_step3.txt",
+                        ],
+                        vec![
+                            "01_lighthouse.txt",
+                            "02_lighthouse_formatting.txt",
+                            "03_lighthouse_light_edits.txt",
+                            "04_lighthouse_paragraphs_swapped.txt",
+                        ],
+                        vec![
+                            "07_sourdough.txt",
+                            "08_sourdough_appended.txt",
+                            "09_sourdough_typos.txt",
+                        ],
                         vec!["11_monsoon.txt", "12_monsoon_with_header.txt"],
                     ],
                     &["17_too_short.txt", "18_empty.txt"],
                     &all_ids,
                 );
-                assert!(problems.is_empty(), "placement problems:\n  {}", problems.join("\n  "));
+                assert!(
+                    problems.is_empty(),
+                    "placement problems:\n  {}",
+                    problems.join("\n  ")
+                );
             } else {
                 todo!("Unit test failed: cluster_docs()s call failed.");
             }

@@ -1,7 +1,8 @@
 [package]
 name = "ngrammer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+publish = false
 
 [dependencies]
 axum = "0.8.9"
@@ -19,9 +20,13 @@ tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 unicode-normalization = "0.1.26"
 uuid = { version = "1.30.0", features = ["v4", "serde"] }
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+reqwest = { version = "0.13", features = ["json"] }
 
-[lints.rust]
-#dead_code = "allow"
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [profile.release]
 opt-level = 3           # full optimization
