@@ -1,12 +1,18 @@
+pub mod api_errors;
 pub mod auth;
 pub mod auth_layer;
 pub mod config;
 pub mod document;
+pub mod document_read_errors;
 pub mod env_mgmt;
 pub mod error;
 pub mod handlers;
+pub mod limits;
 mod request;
+pub mod request_types;
+pub mod s3_read;
 pub mod server;
+pub mod storage;
 mod ufv2;
 
 pub mod similarity_computation_api {
@@ -1052,9 +1058,11 @@ mod tests {
         }
         for id in all_ids {
             let home = expected_home[id.as_str()];
-            if home.is_none() && !expected_skipped.contains(id.as_str()) 
-                && let Some(w) = seen.get(id.as_str()) {
-                    problems.push(format!("{id}: should be on its own, but was put in {w}"));
+            if home.is_none()
+                && !expected_skipped.contains(id.as_str())
+                && let Some(w) = seen.get(id.as_str())
+            {
+                problems.push(format!("{id}: should be on its own, but was put in {w}"));
             }
         }
         problems

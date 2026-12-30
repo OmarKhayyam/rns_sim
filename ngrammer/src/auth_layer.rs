@@ -1,3 +1,4 @@
+use crate::api_errors::ErrorBody;
 use crate::auth::{AuthError, Claims};
 use crate::server::AppState;
 use axum::{
@@ -7,7 +8,6 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use serde::Serialize;
 use std::time::Instant;
 
 /// Who is calling: attached to every authenticated request.
@@ -35,12 +35,6 @@ pub enum AuthRejection {
     UnknownClient,
     InsufficientScope(&'static str),
     Unavailable, // couldn't fetch the signing keys
-}
-
-#[derive(Serialize)]
-struct ErrorBody {
-    error: &'static str,
-    message: String,
 }
 
 impl IntoResponse for AuthRejection {

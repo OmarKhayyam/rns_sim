@@ -6,6 +6,7 @@ use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, encode};
 use ngrammer::auth::{KeySource, Verifier};
 use ngrammer::server::{AppState, app};
+use ngrammer::storage::Storage;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -29,6 +30,7 @@ fn state() -> AppState {
     AppState {
         verifier: Arc::new(verifier),
         tenants: Arc::new(tenants),
+        storage: Arc::new(Storage::new("us-east-1".to_string())), //assumes us-east-1 for the tests
     }
 }
 
@@ -88,7 +90,7 @@ fn request_body() -> String {
             json!({ "id": f, "payload": payload })
         })
         .collect();
-    json!({ "threshold": 0.8, "path_to_file": false, "window": 3, "docs": docs }).to_string()
+    json!({ "source": "inline", "threshold": 0.8, "window": 3, "docs": docs }).to_string()
 }
 
 /// Sends POST /v1/clusters through the router in memory; returns status, WWW-Authenticate, JSON body.
@@ -107,11 +109,9 @@ async fn post(token: Option<&str>) -> (StatusCode, Option<String>, Value) {
         .get(header::WWW_AUTHENTICATE)
         .map(|v| v.to_str().unwrap().to_string());
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    (
-        status,
-        www,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::String(text));
+    (status, www, json)
 }
 
 // ---------- tests ----------
