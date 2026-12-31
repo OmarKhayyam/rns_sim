@@ -29,7 +29,7 @@ async fn read_doc(
 
     let bytes = op
         .read_with(&key)
-        .range(0..MAX_DOC_BYTES + 1)
+//        .range(0..MAX_DOC_BYTES + 1)
         .await
         .map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => ReadFailure::Denied(path.clone()),
