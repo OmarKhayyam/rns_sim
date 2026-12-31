@@ -26,3 +26,4 @@ rustc-ice-*.txt
 # Files, I don't want to share
 release_to_do.txt
 Release checklist for ngrammer.pdf
+client_secret.env

@@ -1,25 +1,18 @@
-use crate::api_errors::reject;
 use crate::document::Doc;
 use crate::document_read_errors::ReadFailure;
 use crate::limits::{MAX_DOC_BYTES, PARALLEL_READS};
 use crate::request_types::PathDoc;
 use crate::storage::Storage;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use futures::{StreamExt, TryStreamExt, stream};
 use opendal::ErrorKind;
 
-fn parse_s3(path: &str) -> Result<(&str, &str), Response> {
+fn parse_s3(path: &str) -> Result<(&str, &str), ReadFailure> {
     match path
         .strip_prefix("s3://")
         .and_then(|rest| rest.split_once('/'))
     {
         Some((bucket, key)) if !bucket.is_empty() && !key.is_empty() => Ok((bucket, key)),
-        _ => Err(reject(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "invalid_location",
-            format!("{path}: only s3://bucket/key locations are accepted"),
-        )),
+        _ => Err(ReadFailure::InvalidLocation(path.to_string())),
     }
 }
 
@@ -53,7 +46,7 @@ async fn read_doc(
     String::from_utf8(bytes.to_vec()).map_err(|_| ReadFailure::NotText(path))
 }
 
-pub async fn read_all(storage: &Storage, docs: &[PathDoc]) -> Result<Vec<Doc>, Response> {
+pub async fn read_all(storage: &Storage, docs: &[PathDoc]) -> Result<Vec<Doc>, ReadFailure> {
     // 1. Check every location's syntax before any S3 call: a malformed manifest costs nothing.
     let targets = docs
         .iter()
@@ -68,7 +61,7 @@ pub async fn read_all(storage: &Storage, docs: &[PathDoc]) -> Result<Vec<Doc>, R
                 key.to_string(),
             ))
         })
-        .collect::<Result<Vec<_>, Response>>()?;
+        .collect::<Result<Vec<_>, ReadFailure>>()?;
 
     // 2. Read, up to PARALLEL_READS at once; the first failure ends everything.
     let mut read: Vec<(usize, Doc)> = stream::iter(targets)
@@ -78,8 +71,7 @@ pub async fn read_all(storage: &Storage, docs: &[PathDoc]) -> Result<Vec<Doc>, R
         })
         .buffer_unordered(PARALLEL_READS)
         .try_collect()
-        .await
-        .map_err(IntoResponse::into_response)?;
+        .await?;
 
     // 3. Restore request order.
     read.sort_unstable_by_key(|(i, _)| *i);

@@ -4,13 +4,23 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
+#[derive(Debug, thiserror::Error)]
 pub enum ReadFailure {
+    #[error("{0}: only s3://bucket/key locations are accepted")]
+    InvalidLocation(String),
+    #[error("could not read {0}: ngrammer's role was not allowed to read it")]
     Denied(String),
+    #[error("could not read {0}: it does not exist")]
     NotFound(String),
+    #[error("could not read {0}: it is larger than the {MAX_DOC_BYTES} byte limit")]
     TooLarge(String),
+    #[error("could not read {0}: it is not UTF-8 text")]
     NotText(String),
-    Unavailable(String), // timeouts, throttling, outages: our side, not the request
+    /// Timeouts, throttling, outages: our side, not the request.
+    #[error("could not read {0}: storage did not respond; please try again")]
+    Unavailable(String),
 }
+
 
 #[derive(Serialize)]
 struct UnreadableDocument {
@@ -23,6 +33,12 @@ struct UnreadableDocument {
 impl IntoResponse for ReadFailure {
     fn into_response(self) -> Response {
         let (status, reason, path, detail) = match self {
+            ReadFailure::InvalidLocation(p) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_location",
+                p,
+                "path provided to the file is invalid".to_string(),
+            ),
             ReadFailure::Denied(p) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "access_denied",

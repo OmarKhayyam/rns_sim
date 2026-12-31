@@ -73,9 +73,8 @@ pub async fn receive_clusters_input(
         DocSource::Inline { docs } => docs.into_iter()
             .map(|d| Doc::new(d.payload, false, d.id))
             .collect(),
-        DocSource::Paths { docs } => read_all(&app.storage, &docs).await.inspect_err(|resp| {
-            tracing::warn!(client = %caller.client_id, status = %resp.status(), "rejected: a document could not be read");
-        })?,
+        DocSource::Paths { docs } => read_all(&app.storage, &docs).await.inspect_err(|resp| tracing::warn!(client = %caller.client_id, error = %resp, "rejected: a document could not be read"))
+            .map_err(IntoResponse::into_response)?,
     };
     // Cluster off the async threads, so other requests and /health keep being served.
     let result = tokio::task::spawn_blocking(move || cluster_docs(&documents, cfg))
